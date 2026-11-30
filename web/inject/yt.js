@@ -1117,7 +1117,7 @@
 (function () {
   'use strict';
   if (!/^music\./.test(location.hostname)) return;
-  var VER = 25;
+  var VER = 26;
   if (window.__wsMu === VER) return;
   if (window.__wsMuT) clearInterval(window.__wsMuT);
   window.__wsMu = VER;
@@ -1445,11 +1445,13 @@
       cur: v ? Math.round(v.currentTime * 10) / 10 : 0, dur: v && isFinite(v.duration) ? Math.round(v.duration) : 0,
       playing: !!(v && !v.paused && !v.ended), shuffle: false, repeat: repeatMode(),
       like: likeR ? (likeR.getAttribute('like-status') || '') : ''};
+    /* 歌手頁的連結（播放列下方歌手名字的連結），讓 App 點歌手名字可以直接打開歌手頁 */
+    var al = bar && q('.byline a[href*="channel/"], .byline a[href*="browse/UC"], .subtitle a[href*="channel/"]', bar); o.aurl = al ? (al.getAttribute('href') || '') : '';
     var sh = findBtn(['ytmusic-player-bar .shuffle', 'ytmusic-player-page .shuffle']); if (sh) o.shuffle = sh.getAttribute('aria-pressed') === 'true' || sh.hasAttribute('active');
     if (vid && vid !== lastVid) { o.open = Date.now() - lastTap < 5000 ? 1 : 0; lastVid = vid; lastTap = 0; }
     var Q = queue(), qk = JSON.stringify(Q);
     if (qk !== lastQ || force) { o.queue = Q; lastQ = qk; }
-    var k = JSON.stringify([o.off, o.vid, o.title, o.artist, o.art, o.dur, o.playing, o.shuffle, o.repeat, o.like, Math.floor(o.cur / 15)]);
+    var k = JSON.stringify([o.off, o.vid, o.title, o.artist, o.aurl, o.art, o.dur, o.playing, o.shuffle, o.repeat, o.like, Math.floor(o.cur / 15)]);
     if (k === lastSent && !o.queue && !o.open && !force && Date.now() - lastTime < 5000) return;
     lastSent = k; lastTime = Date.now();
     try { B.muState(JSON.stringify(o)); } catch (e) {}

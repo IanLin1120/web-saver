@@ -1133,3 +1133,7 @@ html[lang]:not([lang^="zh"]) #nav button i{font-size:11px;font-weight:700}
 .gPkt{position:absolute;top:50%;left:0;width:26px;height:26px;margin-top:-13px;border-radius:9px;background:var(--accent);color:var(--accent-fg);display:grid;place-items:center;animation:gPkt 3s ease-in-out infinite}
 .gPkt.d2{animation-delay:1.2s}
 @keyframes gPkt{0%{left:-6px;opacity:0}15%{opacity:1}85%{opacity:1}100%{left:calc(100% - 20px);opacity:0}}
+
+.ymArtist[onclick],.ymArtist{cursor:pointer}
+.ymArtist{text-decoration:underline;text-decoration-color:color-mix(in srgb,currentColor 35%,transparent);text-underline-offset:3px}
+.favPlayBtn{margin-right:8px;padding:6px 12px;min-height:32px;border-radius:999px}

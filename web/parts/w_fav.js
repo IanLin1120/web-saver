@@ -86,8 +86,9 @@ function favMoveItems(k, items){
     var f = favF(k, fid); toast('已移到「' + (f ? f.name : '收藏') + '」');
   }, {cur: items.length === 1 ? items[0].folder : null});
 }
-function favPlay(k, it){
+function favPlay(k, it, fromQ){
   favBuzz();
+  if(!fromQ && FAVQ && !(FAVQ.L[FAVQ.i] === it && Date.now() - FAVQ.lock < 1000)) FAVQ = null;
   if(k === 'ytm'){
     YTB.fav = false; YTB.modeMusic = true; YTB.modeHold = Date.now(); ytModeUi(); favShow();
     var u = 'https://music.youtube.com/watch?v=' + it.id;
@@ -99,6 +100,54 @@ function favPlay(k, it){
     var w = 'https://m.youtube.com/watch?v=' + it.id;
     if(isApp && NAT.has('ytSwitch')){ YTB.started = true; NAT.call('ytSwitch', false, w); NAT.call('ytLoad', w); ytUpdateVisible(); } else ytEnsure(w);
   }
+}
+/* ---------- 收藏連續播放（YouTube Music）：依序或隨機播放這一層（含子資料夾）的歌 ----------
+   由 App 管播放順序：一首快播完就換下一首（不讓 YouTube Music 自動接它推薦的歌） */
+var FAVQ = null;
+function favCollect(k, fid){
+  var out = [];
+  favKids(k, fid).forEach(function(f){ out = out.concat(favCollect(k, f.id)); });
+  return out.concat(favItemsIn(k, fid));
+}
+function favQueueMenu(k){
+  favBuzz();
+  var L = favCollect(k, FAVV.cur), f = FAVV.cur ? favF(k, FAVV.cur) : null;
+  menu((f ? f.name : '全部收藏') + '・' + L.length + ' 首', [
+    ['play', '依序播放', function(){ favQStart(k, L, false); }],
+    ['shuffle', '隨機播放', function(){ favQStart(k, L, true); }]
+  ]);
+}
+function favQStart(k, L, shuf){
+  if(!L.length) return;
+  L = L.slice();
+  if(shuf && typeof shuffled === 'function') L = shuffled(L);
+  FAVQ = {k: k, L: L, i: 0, shuf: shuf, done: -1, seen: false, lock: Date.now()};
+  favPlay(k, L[0], true);
+  toast((shuf ? '隨機播放 ' : '依序播放 ') + L.length + ' 首');
+}
+function favQGo(d){
+  if(!FAVQ || !FAVQ.L.length) return false;
+  var n = FAVQ.i + d;
+  if(n >= FAVQ.L.length){ n = 0; if(FAVQ.shuf && FAVQ.L.length > 2){ var last = FAVQ.L[FAVQ.i]; FAVQ.L = shuffled(FAVQ.L); if(FAVQ.L[0] === last) FAVQ.L.push(FAVQ.L.shift()); } }
+  if(n < 0) n = FAVQ.L.length - 1;
+  FAVQ.i = n; FAVQ.seen = false; FAVQ.lock = Date.now();
+  favPlay(FAVQ.k, FAVQ.L[n], true);
+  return true;
+}
+/* 每次 YouTube Music 回報播放狀態時檢查：這首快播完了 → 換下一首；跳到不是清單裡的歌（使用者自己換歌）→ 結束連續播放 */
+function favQState(d, prev){
+  if(!FAVQ || d.off) return;
+  var cur = FAVQ.L[FAVQ.i]; if(!cur) return;
+  if(Date.now() - FAVQ.lock < 6000) { if(d.vid === cur.id) FAVQ.seen = true; return; }
+  if(d.vid === cur.id){
+    FAVQ.seen = true;
+    if(d.dur > 5 && d.cur >= d.dur - 1.6 && FAVQ.done !== FAVQ.i){ FAVQ.done = FAVQ.i; favQGo(1); }
+    return;
+  }
+  if(!d.vid) return;
+  /* 換成別首：上一首（清單裡這首）是快播完時被 YouTube Music 自動接走的 → 改播清單的下一首；否則是自己換歌 */
+  if(prev && prev.vid === cur.id && prev.dur && prev.cur >= prev.dur - 15){ FAVQ.done = FAVQ.i; favQGo(1); }
+  else if(FAVQ.seen) FAVQ = null;
 }
 function favItemMenu(k, it){
   favBuzz();
@@ -166,6 +215,7 @@ function favRender(){
   crumb.appendChild(h('button', {class: 'chip' + (FAVV.cur ? '' : ' on'), html: icon('star', 'sm') + '全部', onclick: function(){ favBuzz(); FAVV.cur = ''; favRender(); }}));
   path.forEach(function(f){ crumb.appendChild(h('span', {class: 'sep', text: '›'})); crumb.appendChild(h('button', {class: 'chip' + (f.id === FAVV.cur ? ' on' : ''), text: f.name, onclick: function(){ favBuzz(); FAVV.cur = f.id; favRender(); }})); });
   crumb.appendChild(h('span', {class: 'grow'}));
+  if(k === 'ytm' && favCollect(k, FAVV.cur).length) crumb.appendChild(h('button', {class: 'btn pri sm favPlayBtn', html: '<svg class="i sm fill" viewBox="0 0 24 24">' + IC.play + '</svg>播放', onclick: function(){ favQueueMenu(k); }}));
   crumb.appendChild(h('span', {class: 'favTot', text: '總收藏數：' + (FAVV.cur ? favItemsIn(k, FAVV.cur).length : FAV[k].items.length) + (k === 'ytm' ? ' 首' : ' 部')}));
   crumb.appendChild(h('button', {class: 'ib', title: FAVV.cur ? '新增子資料夾' : '新增母資料夾', html: icon('plus'), onclick: async function(){
     var n = await promptDlg(FAVV.cur ? '新增子資料夾' : '新增母資料夾', '', '資料夾名稱'); if(n){ favBuzz(); favNewFolder(k, FAVV.cur, n); favRender(); }

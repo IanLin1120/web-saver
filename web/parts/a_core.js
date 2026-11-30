@@ -129,6 +129,7 @@ var IC = {
   zip: '<path d="M6 2.5h8l5 5V20a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 5 20V4a1.5 1.5 0 0 1 1-1.5z"/><path d="M11 3v2M11 7v2M11 11v2M10 15h2v3h-2z"/>',
   other: '<path d="M6 2.5h8l5 5V20a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 5 20V4a1.5 1.5 0 0 1 1-1.5z"/><path d="M14 2.5V8h5"/>',
   play: '<path d="M7 4.5v15l12-7.5z"/>',
+  shuffle: '<path d="M16 3h5v5M4 20L21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/>',
   pause: '<path d="M8 5v14M16 5v14"/>',
   wifi: '<path d="M2 8.5a15 15 0 0 1 20 0M5.5 12a10 10 0 0 1 13 0M9 15.5a5 5 0 0 1 6 0"/><circle cx="12" cy="19" r="1"/>',
   pc: '<rect x="2.5" y="4" width="19" height="12" rx="2"/><path d="M7 20h10M12 16v4"/>',

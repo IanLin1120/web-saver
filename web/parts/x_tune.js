@@ -293,7 +293,16 @@ function songSame(a, b){
 async function songIdentify(it, useListen){
   var title = songStrip(cleanSong(songTitle(it))), dur = it.dur || 0, known = String(it.artist || '').replace(/\s*-\s*Topic$/i, '').trim();
   /* 這首歌自己的封面（從 YouTube Music 下載的歌，封面就是 YouTube Music 上那張） */
+  /* 檔案記得自己的 YouTube 影片編號（用本 App 從 YouTube／YouTube Music 下載的）：直接問 YouTube Music 這首是誰唱的 */
+  var src = String(it.src || ''), vid0 = it.ytmVid || ((src.match(/[?&]v=([\w-]{11})/) || [])[1]) || ((src.match(/youtu\.be\/([\w-]{11})/) || [])[1]) || '';
+  if(vid0){
+    try{
+      var pj = await ytmApi('player', {videoId: vid0}), vd = (pj && pj.videoDetails) || {};
+      if(vd.author) return {vid: vid0, name: vd.title || title, artist: String(vd.author).replace(/\s*-\s*Topic$/i, '').trim(), album: '', dur: +vd.lengthSeconds || 0, how: 'src'};
+    }catch(e){}
+  }
   var myHash = await imgHash(Lib.thumb(it));
+  var loose = null;   /* 都對不上時的備用：搜尋結果裡歌名相同的第一筆（像收藏一樣，用 YouTube Music 顯示的歌手／頻道） */
   var durOk = function(x, tol){ return dur && x.dur && Math.abs(x.dur - dur) <= (tol || 2); };
   var pick = async function(L, name){
     /* 三項裡至少兩項吻合才算：歌名、長度（差 2 秒內）、封面（看起來同一張） */
@@ -315,13 +324,22 @@ async function songIdentify(it, useListen){
   if(known) qs.push([title + ' ' + known, title]);
   names.forEach(function(n){ qs.push([n, n]); });
   if(m.length === 2) qs.unshift([title.replace(/\s+[-–—]\s+/, ' '), m[1].trim()], [title.replace(/\s+[-–—]\s+/, ' '), m[0].trim()]);
-  var tried = {};
+  var tried = {}, anyRes = 0;
   for(var i = 0; i < qs.length; i++){
     var key = qs[i][0] + '|' + qs[i][1]; if(tried[key]) continue; tried[key] = 1;
-    var L = await ytmSearchAll(qs[i][0]);
+    var L = await ytmSearchAll(qs[i][0]); anyRes += L.length;
     var hit = await pick(L, qs[i][1]);
     if(hit){ hit.how = hit.coverOk ? 'cover' : 'title'; return hit; }
+    if(!loose){
+      var nm = qs[i][1], withA = L.filter(function(x){ return x.artist; });
+      loose = withA.filter(function(x){ return songSame(x.name, nm) && x.kind && /歌曲|Song/i.test(x.kind); })[0] ||
+        withA.filter(function(x){ return songSame(x.name, nm); })[0] ||
+        (dur ? withA.slice(0, 5).filter(function(x){ return durOk(x, 4); })[0] : null) || null;
+    }
   }
+  /* 歌曲都是從 YouTube Music 下載的：用歌名搜尋到的那一筆，帶入 YouTube Music 上顯示的歌手（是影片就是上傳的頻道） */
+  if(loose){ loose.how = 'loose'; return loose; }
+  if(!anyRes && !useListen) throw new Error('YouTube Music 搜尋沒有任何結果（網路或 YouTube Music 有問題）');
   if(!useListen || !AICFG.gkey) return null;
   /* 聽歌辨識：剪這個檔案中間 12 秒給 Gemini 聽，再拿辨識出來的歌名＋歌手去比對長度 */
   var b64 = await Loud.clip(it);
@@ -385,7 +403,7 @@ function songFixSheet(list){
   var sheet = openSheet({title: '補齊歌手與歌詞', icon: 'audio', body: body, tall: true, buzz: true, onClose: function(){ stop = true; }});
   function intro(){
     body.textContent = '';
-    body.appendChild(h('div', {class: 'sub', style: {marginBottom: '8px', lineHeight: '1.6'}, text: '音樂庫共 ' + L.length + ' 首：缺歌手 ' + noArtist.length + ' 首、缺歌詞 ' + noLrc.length + ' 首。用歌名、歌曲長度和封面到 YouTube Music 比對，至少兩項吻合才會寫入；是影片的就用上傳的頻道當歌手。不確定的不會亂填。'}));
+    body.appendChild(h('div', {class: 'sub', style: {marginBottom: '8px', lineHeight: '1.6'}, text: '音樂庫共 ' + L.length + ' 首：缺歌手 ' + noArtist.length + ' 首、缺歌詞 ' + noLrc.length + ' 首。用歌名、歌曲長度和封面到 YouTube Music 比對；都對不上時，用 YouTube Music 上同名歌曲顯示的歌手（是影片就用上傳的頻道），跟收藏一樣。'}));
     body.appendChild(chk('artist', '補上歌手', '同時記下專輯名稱'));
     body.appendChild(chk('lrc', '補上歌詞', '先找會跟著唱的同步歌詞，沒有才用 YouTube Music 的純文字歌詞；中文一律轉成繁體'));
     body.appendChild(chk('listen', '找不到時用聽歌辨識確認', '讓 Gemini 聽這首歌的片段再比對（每首會用一次 Gemini 額度，比較慢）'));
@@ -411,7 +429,7 @@ function songFixSheet(list){
       var r = {};
       try{ r = await songFix(it, st); }catch(e){ r = {note: String(e.message || e)}; }
       var parts = [];
-      if(r.artist){ nA++; parts.push('歌手：' + r.artist + (r.how === 'listen' ? '（聽歌辨識）' : r.how === 'cover' ? '（封面相符）' : '')); }
+      if(r.artist){ nA++; parts.push('歌手：' + r.artist + (r.how === 'listen' ? '（聽歌辨識）' : r.how === 'cover' ? '（封面相符）' : r.how === 'loose' ? '（YouTube Music 同名歌曲）' : r.how === 'src' ? '（下載來源）' : '')); }
       if(r.lrc){ nL++; parts.push(r.lrc + '歌詞'); }
       if(!parts.length){ nF++; parts.push(r.note || '沒有找到'); }
       log.insertBefore(h('div', {class: 'fixRow' + (r.artist || r.lrc ? ' ok' : '')}, h('b', {text: songTitle(it)}), h('span', {text: parts.join('・')})), log.firstChild);

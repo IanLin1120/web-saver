@@ -59,6 +59,7 @@ on('muState', function(d){
   /* 在 YouTube Music 點了一首歌：馬上打開播放面板（先用清單上的歌名、封面），等真的開始播再更新 */
   if(d.tap){
     if(!ytmuOn()) return;
+    if(typeof FAVQ !== 'undefined' && FAVQ && Date.now() - (FAVQ.lock || 0) > 4000) FAVQ = null;   /* 自己在 YouTube Music 點了別首：收藏的連續播放結束 */
     var base = YTMU.st || {};
     YTMU.st = Object.assign({}, base, {off: false, vid: base.vid || '', title: d.title || base.title || '載入中…', artist: d.artist || '', art: d.art || base.art || '', cur: 0, dur: 0, playing: true, pend: Date.now()});
     YTMU.t0 = Date.now();
@@ -72,6 +73,7 @@ on('muState', function(d){
   if(prev.pend && Date.now() - prev.pend < 6000 && d.vid === prev.vid && !d.open && d.title !== prev.title){ if(d.queue) YTMU.queue = d.queue; return; }
   if(d.queue) YTMU.queue = d.queue;
   YTMU.st = d; YTMU.t0 = Date.now();
+  if(typeof favQState === 'function') try{ favQState(d, prev); }catch(e){}
   /* YouTube Music 開始播放：離線音樂整個關掉（不留兩個播放列） */
   if(d.playing && (Music.queue || []).length) Music.stop();
   var big = !prev.title || prev.vid !== d.vid || prev.playing !== d.playing || prev.off !== d.off || prev.like !== d.like || prev.repeat !== d.repeat || prev.shuffle !== d.shuffle || prev.art !== d.art || !!d.queue;
@@ -91,8 +93,27 @@ YTMU.toggle = function(){
   this.cmd(s.playing ? 'play' : 'pause'); buzz(8);
   this.mini(); this.soft(); this.sysMeta();
 };
-YTMU.next = function(){ this.cmd('next'); buzz(8); };
-YTMU.prev = function(){ this.cmd('prev'); buzz(8); };
+YTMU.next = function(){ buzz(8); if(typeof favQGo === 'function' && favQGo(1)) return; this.cmd('next'); };
+YTMU.prev = function(){ buzz(8); if(typeof favQGo === 'function' && (YTMU.time() < 4) && favQGo(-1)) return; this.cmd('prev'); };
+/* 點播放畫面上的歌手名字：在 YouTube Music 打開這位歌手的頁面（沒有連結就用名字搜尋歌手） */
+YTMU.openArtist = async function(s){
+  var name = String(s.artist || '').split(/[、,&]| x | feat\.? /i)[0].trim(), url = '';
+  if(s.aurl) url = 'https://music.youtube.com/' + String(s.aurl).replace(/^https?:\/\/[^\/]+\//, '').replace(/^\//, '');
+  if(!url && name && isApp){
+    try{
+      var j = await ytmApi('search', {query: name}), id = '';
+      (function walk(n, d){ if(!n || typeof n !== 'object' || d > 16 || id) return; if(Array.isArray(n)){ n.forEach(function(x){ walk(x, d + 1); }); return; }
+        var be = n.browseEndpoint; if(be && /^UC/.test(be.browseId || '')){ id = be.browseId; return; } Object.keys(n).forEach(function(k){ walk(n[k], d + 1); }); })(j, 0);
+      if(id) url = 'https://music.youtube.com/channel/' + id;
+    }catch(e){}
+  }
+  if(!url) url = 'https://music.youtube.com/search?q=' + encodeURIComponent(name || s.artist);
+  if(this.sheet) this.sheet.close();
+  YTB.fav = false; YTB.modeMusic = true; YTB.modeHold = Date.now(); ytModeUi(); if(typeof favShow === 'function') favShow();
+  if(curView !== 'yt') showView('yt');
+  if(isApp && NAT.has('ytSwitch')){ YTB.started = true; NAT.call('ytSwitch', true, url); NAT.call('ytLoad', url); ytUpdateVisible(); } else ytEnsure(url);
+  toast('打開「' + (name || s.artist) + '」的歌手頁');
+};
 YTMU.seek = function(t){ var s = this.st; if(!s) return; s.cur = t; this.t0 = Date.now(); this.cmd('seek', t); this.progress(); };
 YTMU.stop = function(){
   this.cmd('stop'); buzz(12);
@@ -174,7 +195,7 @@ YTMU.draw = function(force){
   body.appendChild(h('div', {class: 'row', style: {gap: '10px', marginTop: '10px'}},
     h('div', {class: 'th', style: Object.assign({width: '46px', height: '46px', borderRadius: '12px', flex: 'none', backgroundSize: 'cover'}, s.art ? {backgroundImage: 'url("' + s.art + '")'} : {background: 'var(--c-audio)'})}),
     h('div', {class: 'grow'}, h('b', {text: s.title, style: {fontSize: '17px', display: 'block'}, class: 'ell'}),
-      h('div', {class: 'sub ell', text: [s.artist, s.album].filter(Boolean).join('・') + (it && it.lrcSrc ? '・歌詞：' + it.lrcSrc.split('：')[0] : '')})),
+      h('div', {class: 'sub ell ymArtist', text: [s.artist, s.album].filter(Boolean).join('・') + (it && it.lrcSrc ? '・歌詞：' + it.lrcSrc.split('：')[0] : ''), onclick: s.artist ? function(){ buzz(10); YTMU.openArtist(s); } : null})),
     s.vid ? h('button', {class: 'ib', title: '下載', html: icon('download'), onclick: function(){ self.sheet.close(); openYt(s.vid); }}) : null));
   var tb = h('div', {class: 'mpTools'});
   var tbtn = function(ic, label, fn){ tb.appendChild(h('button', {class: 'chip', style: {background: 'var(--surface-3)', color: 'var(--text)', border: '1px solid var(--border-soft)'}, html: icon(ic, 'sm') + label, onclick: fn})); };
@@ -287,6 +308,7 @@ on('lsnSearch', function(d){
 /* 首頁的「聽歌辨識」：直接開懸浮按鈕（浮在 App 和其他 App 上面，不會跳回桌面）；已經開著就馬上聽一次。
    手機不支援懸浮按鈕時才用原本的視窗 */
 function lsnHome(){
+  if(CFG.lsnSys && isApp && NAT.has('songSearchSys')){ lsnSys(); return; }
   if(isApp && NAT.has('lsnFloat') && NAT.has('lsnDrain')){
     if(NAT.call('lsnFloatOn')){ NAT.call('lsnFloat', 'listen', ''); return; }
     lsnFloatToggle(); return;
@@ -352,9 +374,49 @@ function lsnPlay(r){
     if(n > 3 && v && v !== before && LSNH.items.indexOf(r) >= 0){ r.vid = v; LSNH.save(); clearInterval(tm); }
   }, 1000);
 }
+/* ---------- 手機內建的歌曲搜尋（Google）：辨識結果按「分享」→ Terra 瀏覽器，就帶到 YouTube Music 播放並記錄 ---------- */
+function lsnSys(){
+  buzz(12);
+  if(!NAT.call('songSearchSys')){ toast('這支手機找不到內建的歌曲搜尋（需要 Google App）', true); return false; }
+  lsSet('ws.sysLsnAt', Date.now());
+  if(!lsGet('ws.sysLsnTip', 0)){ lsSet('ws.sysLsnTip', 1); setTimeout(function(){ toast('辨識出來後，在結果頁按「分享」→ 選 Terra 瀏覽器，就會到 YouTube Music 播放並記錄'); }, 600); }
+  return true;
+}
+/* 分享進來的 Google 搜尋結果：是歌曲搜尋的結果就當成辨識結果 */
+function lsnGoogleQ(u){
+  var m = String(u).match(/^https?:\/\/(?:www\.)?google\.[a-z.]+\/search\?([^#]*)/i);
+  if(!m) return null;
+  var p = new URLSearchParams(m[1]), q = (p.get('q') || '').trim();
+  return q ? {q: q, kg: !!(p.get('kgmid') || p.get('stick'))} : null;
+}
+function lsnSysRecent(){ return Date.now() - (+lsGet('ws.sysLsnAt', 0) || 0) < 30 * 60000; }
+async function lsnFromGoogle(u){
+  var g = lsnGoogleQ(u), q = g && g.q;
+  if(!q && /^https?:\/\/g\.co\/kgs\//i.test(u) && isApp){
+    try{ var r = await natHttp('GET', u, {'User-Agent': 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/124 Mobile Safari/537.36', 'Accept-Language': 'zh-TW,zh;q=0.9'}, '', false);
+      var t = (String(r.body || '').match(/<title>([^<]+)<\/title>/i) || [])[1] || '';
+      q = t.replace(/\s*[-–]\s*Google\s*(搜尋|搜索|Search|検索|검색).*$/i, '').replace(/&amp;/g, '&').replace(/&#39;/g, "'").replace(/&quot;/g, '"').trim();
+    }catch(e){}
+  }
+  if(!q){ toast('看不出是哪首歌', true); return; }
+  toast('在 YouTube Music 找「' + q + '」…');
+  var hit = null;
+  try{ var L = await ytmSearchSongs(q); hit = L[0] || null; }catch(e){}
+  var rec = {q: q, title: hit ? hit.name : q, artist: hit ? hit.artist : '', sure: !!hit, src: 'Google', mode: 'sys', t: Date.now()};
+  lsnRecAdd(rec);
+  var it = LSNH.items.filter(function(x){ return x.q === q; })[0];
+  if(it && hit && hit.vid){ it.vid = hit.vid; LSNH.save(); }
+  lsnPlay(it || rec);
+}
 function openLsnHist(){
   lsnDrain();
   var body = h('div', {class: 'lsnHist'}), chips = h('div', {class: 'chips'}), list = h('div', {class: 'lsnHList'});
+  if(isApp && NAT.has('songSearchSys')){
+    var sysIn = h('input', {type: 'checkbox'}); sysIn.checked = !!CFG.lsnSys;
+    sysIn.onchange = function(){ buzz(10); setCfg('lsnSys', sysIn.checked); toast(sysIn.checked ? '首頁「聽歌辨識」改用手機內建的歌曲搜尋' : '首頁「聽歌辨識」改回 App 的辨識'); };
+    body.appendChild(h('label', {class: 'lab', style: {marginBottom: '8px'}}, h('span', null, '使用手機內建的歌曲搜尋', h('span', {class: 'sub', text: '首頁「聽歌辨識」改開 Google 的歌曲搜尋；辨識出來後在結果頁按「分享」→ Terra 瀏覽器，就會到 YouTube Music 播放並記在這裡'})), h('span', {class: 'sw'}, sysIn, h('span'))));
+    body.appendChild(h('button', {class: 'btn block', style: {marginBottom: '10px'}, html: icon('listen', 'sm') + '現在用內建歌曲搜尋聽一首', onclick: function(){ sheet.close(); lsnSys(); }}));
+  }
   body.appendChild(chips); body.appendChild(list);
   var clrB = h('button', {class: 'ib', title: '清空紀錄', html: icon('trash'), onclick: async function(){
     if(!LSNH.items.length) return;
