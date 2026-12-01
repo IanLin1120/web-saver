@@ -286,7 +286,7 @@ function lsnFloatToggle(){
   if(!isApp || !NAT.has('lsnFloat')){ toast('懸浮聽歌需要新版 App（請安裝最新的 APK）', true); return; }
   if(NAT.call('lsnFloatOn')){ NAT.call('lsnFloat', 'stop', ''); return; }
   /* 用手機內建的歌曲搜尋：懸浮按鈕點一下就打開它（不需要 Gemini 金鑰和麥克風） */
-  if(CFG.lsnSys && NAT.has('songSearchSys')){ NAT.call('lsnFloat', 'start', lsnFloatCfg()); if(!lsGet('ws.sysFloatTip', 0)){ lsSet('ws.sysFloatTip', 1); toast('點懸浮按鈕就會打開手機內建的歌曲搜尋；辨識出來後在結果頁按分享 → Terra 瀏覽器'); } return; }
+  if(CFG.lsnSys && NAT.has('songSearchSys') && (!AICFG.gkey || !NAT.call('audioOk'))){ NAT.call('lsnFloat', 'start', lsnFloatCfg()); return; }   /* 沒有 Gemini 金鑰：只用 Google 歌曲搜尋 */
   if(!AICFG.gkey){ toast('聽歌辨識要用 Gemini：請先到「AI 摘要」設定 Gemini 金鑰', true); return; }
   if(!NAT.call('audioOk')){ NAT.call('audioAsk'); toast('請允許使用麥克風，再按一次'); return; }
   NAT.call('lsnFloat', 'start', lsnFloatCfg());

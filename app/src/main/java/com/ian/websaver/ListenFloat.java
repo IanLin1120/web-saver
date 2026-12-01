@@ -92,8 +92,6 @@ final class ListenFloat {
             inst.pMic = o.optString("pMic");
             inst.sysMode = o.optBoolean("sys", false);
             if (inst.shown) { if (!o.optBoolean("quiet", false)) emit("on", "懸浮聽歌按鈕已經開著"); return; }
-            /* 用手機內建歌曲搜尋：不用擷取手機聲音，直接顯示按鈕 */
-            if (inst.sysMode) { KeepAlive.set(a, "lsnf", "懸浮聽歌按鈕開著（點一下開啟歌曲搜尋，長按關閉）"); inst.show(a, false); return; }
             if (Build.VERSION.SDK_INT >= 29 && inst.mp == null) {
                 MediaProjectionManager pm = (MediaProjectionManager) a.getSystemService(Context.MEDIA_PROJECTION_SERVICE);
                 /* Android 14 起：直接要求「整個螢幕」，系統就不會再問「單個應用程式／整個螢幕」（聽其他 App 的聲音本來就要選整個螢幕） */
@@ -240,16 +238,6 @@ final class ListenFloat {
 
     /** 點一下：沒在聽就開始聽；聽的時候（倒數或辨識中）再點一下就取消 */
     void tap() {
-        if (sysMode && !busy) {
-            hidePicker(); hideCard(); buzz(15);
-            if (openSysSearch(app)) {
-                sysAt = System.currentTimeMillis();
-                try { MainActivity.emit("lsnSysGo", "{}"); } catch (Throwable t) { /* ignore */ }
-            } else {
-                MainActivity.toast("這支手機找不到內建的歌曲搜尋（需要 Google App）");
-            }
-            return;
-        }
         if (busy) { cancel(); return; }
         if (picker != null) { hidePicker(); buzz(12); return; }
         showPicker();
@@ -264,8 +252,14 @@ final class ListenFloat {
         box.setPadding(dp(8), dp(8), dp(8), dp(8));
         GradientDrawable g = new GradientDrawable(); g.setCornerRadius(dp(14)); g.setColor(0xF4241D17);
         box.setBackground(g);
-        box.addView(srcBtn("📱  手機內的聲音", "影片、音樂 App 正在播的", "tap"));
-        box.addView(srcBtn("🎤  麥克風", "外面喇叭、店裡、別人手機播的", "mic"));
+        if (sysMode) {
+            /* 手機內的聲音：Google 的歌曲搜尋只會用麥克風聽，所以影片、音樂 App 裡的歌用 App 自己辨識，結果直接顯示在按鈕旁 */
+            box.addView(srcBtn("📱  手機內的聲音", "影片、音樂 App 正在播的・結果顯示在按鈕旁", "tap"));
+            box.addView(srcBtn("🔍  Google 歌曲搜尋", "外面的聲音・結果頁按分享 → Terra", "sys"));
+        } else {
+            box.addView(srcBtn("📱  手機內的聲音", "影片、音樂 App 正在播的", "tap"));
+            box.addView(srcBtn("🎤  麥克風", "外面喇叭、店裡、別人手機播的", "mic"));
+        }
         android.util.DisplayMetrics dm = app.getResources().getDisplayMetrics();
         boolean left = blp.x + dp(34) < dm.widthPixels / 2;
         WindowManager.LayoutParams lp = new WindowManager.LayoutParams(-2, -2, overlayType(),
@@ -284,12 +278,21 @@ final class ListenFloat {
         LinearLayout b = new LinearLayout(app);
         b.setOrientation(LinearLayout.VERTICAL);
         b.setPadding(dp(14), dp(10), dp(16), dp(10));
-        GradientDrawable g = new GradientDrawable(); g.setCornerRadius(dp(10)); g.setColor("tap".equals(src) ? 0xFFA9683C : 0xFF3F7A5E);
+        GradientDrawable g = new GradientDrawable(); g.setCornerRadius(dp(10)); g.setColor("tap".equals(src) ? 0xFFA9683C : "sys".equals(src) ? 0xFF3A6EA5 : 0xFF3F7A5E);
         b.setBackground(g);
         TextView t = new TextView(app); t.setText(title); t.setTextSize(15); t.setTextColor(Color.WHITE); t.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
         TextView s = new TextView(app); s.setText(sub); s.setTextSize(11.5f); s.setTextColor(0xDDFFFFFF);
         b.addView(t); b.addView(s);
-        b.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { hidePicker(); lastSrc = src; listen(src); } });
+        b.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
+            hidePicker();
+            if ("sys".equals(src)) {
+                buzz(15);
+                if (openSysSearch(app)) { sysAt = System.currentTimeMillis(); try { MainActivity.emit("lsnSysGo", "{}"); } catch (Throwable t) { /* ignore */ } }
+                else showCard("找不到歌曲搜尋", "這支手機沒有內建的歌曲搜尋（需要 Google App）", null, null);
+                return;
+            }
+            lastSrc = src; listen(src);
+        } });
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2); p.setMargins(0, dp(3), 0, dp(3));
         b.setLayoutParams(p);
         return b;
