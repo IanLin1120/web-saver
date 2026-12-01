@@ -1117,7 +1117,7 @@
 (function () {
   'use strict';
   if (!/^music\./.test(location.hostname)) return;
-  var VER = 27;
+  var VER = 28;
   if (window.__wsMu === VER) return;
   if (window.__wsMuT) clearInterval(window.__wsMuT);
   window.__wsMu = VER;
@@ -1536,7 +1536,7 @@
      一首播完先攔下 YouTube Music 自己的「自動播放」，改播清單裡的下一首 ---------- */
   function fqGet() { try { return JSON.parse(localStorage.getItem('__wsFQ') || 'null'); } catch (e) { return null; } }
   function fqSet(o) { try { if (o) localStorage.setItem('__wsFQ', JSON.stringify(o)); else localStorage.removeItem('__wsFQ'); } catch (e) {} }
-  function vidNow() { try { return new URLSearchParams(location.search).get('v') || ''; } catch (e) { return ''; } }
+  /* （vidNow 用上面那個：先問播放器正在播哪一首，網址在歌手頁、搜尋頁時也正確） */
   function fqNext(why) {
     var fq = fqGet(); if (!fq || !fq.ids || !fq.ids.length) return false;
     fq.i = (fq.i + 1) % fq.ids.length; fq.t = Date.now(); fqSet(fq);
@@ -1560,6 +1560,16 @@
   }
   window.__wsMuCmd = function (c, a) {
     var v = q('video');
+    /* 打開歌手頁：在 YouTube Music 裡面換頁（不重新載入網頁），正在播的歌不會中斷，也不會跳出「要離開這個網頁嗎」 */
+    if (c === 'artist') {
+      var app0 = q('ytmusic-app'), id0 = /^UC[\w-]{10,}$/.test(a || '') ? a : '';
+      function nav(ep) { if (!app0) return false; app0.dispatchEvent(new CustomEvent('yt-navigate', {bubbles: true, composed: true, detail: {endpoint: ep}})); return true; }
+      if (id0) { dlog('artist nav ' + id0); nav({browseEndpoint: {browseId: id0, browseEndpointContextSupportedConfigs: {browseEndpointContextMusicConfig: {pageType: 'MUSIC_PAGE_TYPE_ARTIST'}}}}); return; }
+      var bar0 = q('ytmusic-player-bar'), al0 = bar0 && q('.byline a[href*="channel/"], .byline a[href*="browse/UC"], .subtitle a[href*="channel/"]', bar0);
+      if (al0) { dlog('artist link click'); click(al0); return; }
+      if (a) { dlog('artist search ' + a); nav({searchEndpoint: {query: a}}); }
+      return;
+    }
     if (c === 'favq') { var o = null; try { o = a ? JSON.parse(a) : null; } catch (e) {} if (o) o.t = Date.now(); fqSet(o); dlog('favq set ' + (o ? o.i + '/' + o.ids.length : 'off')); return; }
     if (/^(play|playVid|playQuery|toggle|next|prev|q)$/.test(c)) { try { localStorage.removeItem('__wsMuStopped'); } catch (e) {} tapAt = Date.now(); document.documentElement.classList.remove('wsMuOff'); }
     if (c === 'diag') {

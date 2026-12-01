@@ -148,7 +148,8 @@ public class Bridge {
     /** YouTube ⇄ YouTube Music 切換：已經開過的直接換上來（保留原本的頁面），沒開過的先在背景載入，畫面出來再換 */
     @JavascriptInterface public void ytSwitch(final boolean music, final String url) { ui(new Runnable() { @Override public void run() {
         final Browser t = a.ytFor(music);
-        if (t == a.yt) { t.load(url); return; }
+        if (t == a.yt) { if (url != null && !url.isEmpty()) t.load(url); return; }
+        if ((url == null || url.isEmpty()) && !a.ytLoaded(t)) return;
         if (a.ytLoaded(t)) { a.ytActivate(t); return; }
         final boolean vis = a.yt.shown;
         t.onCommit = new Runnable() { @Override public void run() { if (a.yt != t) a.ytActivate(t); } };

@@ -98,21 +98,24 @@ YTMU.next = function(){ buzz(8); if(typeof favQGo === 'function' && favQGo(1)) r
 YTMU.prev = function(){ buzz(8); if(typeof favQGo === 'function' && (YTMU.time() < 4) && favQGo(-1)) return; this.cmd('prev'); };
 /* 點播放畫面上的歌手名字：在 YouTube Music 打開這位歌手的頁面（沒有連結就用名字搜尋歌手） */
 YTMU.openArtist = async function(s){
-  var name = String(s.artist || '').split(/[、,&]| x | feat\.? /i)[0].trim(), url = '';
-  if(s.aurl) url = 'https://music.youtube.com/' + String(s.aurl).replace(/^https?:\/\/[^\/]+\//, '').replace(/^\//, '');
-  if(!url && name && isApp){
+  var name = String(s.artist || '').split(/[、,&]| x | feat\.? /i)[0].trim(), id = '';
+  var m = String(s.aurl || '').match(/(?:channel|browse)\/(UC[\w-]+)/); if(m) id = m[1];
+  if(!id && name && isApp){
     try{
-      var j = await ytmApi('search', {query: name}), id = '';
+      var j = await ytmApi('search', {query: name});
       (function walk(n, d){ if(!n || typeof n !== 'object' || d > 16 || id) return; if(Array.isArray(n)){ n.forEach(function(x){ walk(x, d + 1); }); return; }
         var be = n.browseEndpoint; if(be && /^UC/.test(be.browseId || '')){ id = be.browseId; return; } Object.keys(n).forEach(function(k){ walk(n[k], d + 1); }); })(j, 0);
-      if(id) url = 'https://music.youtube.com/channel/' + id;
     }catch(e){}
   }
-  if(!url) url = 'https://music.youtube.com/search?q=' + encodeURIComponent(name || s.artist);
   if(this.sheet) this.sheet.close();
   YTB.fav = false; YTB.modeMusic = true; YTB.modeHold = Date.now(); ytModeUi(); if(typeof favShow === 'function') favShow();
   if(curView !== 'yt') showView('yt');
-  if(isApp && NAT.has('ytSwitch')){ YTB.started = true; NAT.call('ytSwitch', true, url); NAT.call('ytLoad', url); ytUpdateVisible(); } else ytEnsure(url);
+  /* 正在播 YouTube Music：在網頁裡面換頁，歌不會中斷 */
+  if(isApp && NAT.has('muCmd') && YTMU.active()){ if(NAT.has('ytSwitch')){ YTB.started = true; NAT.call('ytSwitch', true, ''); ytUpdateVisible(); } NAT.call('muCmd', 'artist', id || name); }
+  else {
+    var url = id ? 'https://music.youtube.com/channel/' + id : 'https://music.youtube.com/search?q=' + encodeURIComponent(name || s.artist);
+    if(isApp && NAT.has('ytSwitch')){ YTB.started = true; NAT.call('ytSwitch', true, url); NAT.call('ytLoad', url); ytUpdateVisible(); } else ytEnsure(url);
+  }
   toast('打開「' + (name || s.artist) + '」的歌手頁');
 };
 YTMU.seek = function(t){ var s = this.st; if(!s) return; s.cur = t; this.t0 = Date.now(); this.cmd('seek', t); this.progress(); };
