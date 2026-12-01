@@ -54,12 +54,13 @@ on('muState', function(d){
     if(it && it.vid === L.vid && L.text && !Lyrics.isSynced(it.lrc) && !it.lrcOff){ Lyrics.save(it, L.text, 'YouTube Music' + (L.src ? '：' + L.src.replace(/^(資料來源|Source)\s*[:：]\s*/i, '') : '')); YTMU.draw(true); }
     return;
   }
+  if(d.fqIdx != null){ if(typeof favQState === 'function') favQState(d); return; }
   if(d.diag){ var ta = h('textarea', {readOnly: true, class: 'sel-text', style: {width: '100%', minHeight: '50vh', font: '11px/1.4 ui-monospace,monospace'}}); ta.value = d.diag;
     openSheet({title: 'YouTube Music 診斷資訊', icon: 'info', body: h('div', null, h('div', {class: 'sub', style: {marginBottom: '8px'}, text: '請截圖或按「複製」傳給 Claude'}), ta, h('div', {class: 'btn-row'}, h('button', {class: 'btn pri sm', html: icon('copy', 'sm') + '複製', onclick: function(){ copyText(d.diag); }}))), tall: true}); return; }
   /* 在 YouTube Music 點了一首歌：馬上打開播放面板（先用清單上的歌名、封面），等真的開始播再更新 */
   if(d.tap){
     if(!ytmuOn()) return;
-    if(typeof FAVQ !== 'undefined' && FAVQ && Date.now() - (FAVQ.lock || 0) > 4000) FAVQ = null;   /* 自己在 YouTube Music 點了別首：收藏的連續播放結束 */
+    if(typeof FAVQ !== 'undefined' && FAVQ && Date.now() - (FAVQ.lock || 0) > 4000) favQClear();   /* 自己在 YouTube Music 點了別首：收藏的連續播放結束 */
     var base = YTMU.st || {};
     YTMU.st = Object.assign({}, base, {off: false, vid: base.vid || '', title: d.title || base.title || '載入中…', artist: d.artist || '', art: d.art || base.art || '', cur: 0, dur: 0, playing: true, pend: Date.now()});
     YTMU.t0 = Date.now();
@@ -73,7 +74,7 @@ on('muState', function(d){
   if(prev.pend && Date.now() - prev.pend < 6000 && d.vid === prev.vid && !d.open && d.title !== prev.title){ if(d.queue) YTMU.queue = d.queue; return; }
   if(d.queue) YTMU.queue = d.queue;
   YTMU.st = d; YTMU.t0 = Date.now();
-  if(typeof favQState === 'function') try{ favQState(d, prev); }catch(e){}
+  if(typeof favQState === 'function') try{ favQState(d); }catch(e){}
   /* YouTube Music 開始播放：離線音樂整個關掉（不留兩個播放列） */
   if(d.playing && (Music.queue || []).length) Music.stop();
   var big = !prev.title || prev.vid !== d.vid || prev.playing !== d.playing || prev.off !== d.off || prev.like !== d.like || prev.repeat !== d.repeat || prev.shuffle !== d.shuffle || prev.art !== d.art || !!d.queue;
@@ -279,6 +280,8 @@ function lsnDecide(r){
 }
 function lsnPrompt(mode){ return (mode === 'tap' ? '這是一段從影片或音樂直接錄下的聲音（可能同時有人講話、音效或背景音樂）。請辨識裡面的音樂是哪一首歌。\n' : '這是一段用手機麥克風錄下的音樂（可能有環境雜音，也可能是有人在哼唱）。請辨識這是哪一首歌。\n') + LSN_JSON; }
 /* 懸浮聽歌：浮在其他 App 上的 ♫ 按鈕，點一下聽手機正在播的聲音（不支援或沒聲音就用麥克風） */
+/* 手機有內建的歌曲搜尋（Google）就預設用它：懸浮按鈕點一下打開內建的歌曲搜尋 */
+if(CFG.lsnSys === undefined && isApp && NAT.has('sysLsnOk')){ try{ if(NAT.call('sysLsnOk')){ CFG.lsnSys = true; saveCfg(); } }catch(e){} }
 function lsnFloatToggle(){
   if(!isApp || !NAT.has('lsnFloat')){ toast('懸浮聽歌需要新版 App（請安裝最新的 APK）', true); return; }
   if(NAT.call('lsnFloatOn')){ NAT.call('lsnFloat', 'stop', ''); return; }
@@ -313,7 +316,7 @@ on('lsnSearch', function(d){
 function lsnHome(){
   if(CFG.lsnSys && isApp && NAT.has('songSearchSys') && !NAT.has('sysLsnAt')){ lsnSys(); return; }   /* 舊版 App：直接打開 */
   if(isApp && NAT.has('lsnFloat') && NAT.has('lsnDrain')){
-    if(NAT.call('lsnFloatOn')){ NAT.call('lsnFloat', 'listen', ''); return; }
+    if(NAT.call('lsnFloatOn')){ var c = JSON.parse(lsnFloatCfg()); c.quiet = true; NAT.call('lsnFloat', 'start', JSON.stringify(c)); NAT.call('lsnFloat', 'listen', ''); return; }   /* 先更新模式（內建歌曲搜尋／App 辨識）再聽 */
     lsnFloatToggle(); return;
   }
   ytmuListen();

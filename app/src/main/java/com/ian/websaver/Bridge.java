@@ -553,6 +553,7 @@ public class Bridge {
     @JavascriptInterface public boolean songSearchSys() { boolean ok = ListenFloat.openSysSearch(a); if (ok) ListenFloat.sysAt = System.currentTimeMillis(); return ok; }
     /** 最近一次打開內建歌曲搜尋的時間（懸浮按鈕打開的也算） */
     @JavascriptInterface public double sysLsnAt() { return ListenFloat.sysAt; }
+    @JavascriptInterface public boolean sysLsnOk() { return ListenFloat.hasSysSearch(a); }
     @JavascriptInterface public String micStop() {
         micStop0();
         try {

@@ -91,7 +91,9 @@ final class ListenFloat {
             inst.pTap = o.optString("pTap");
             inst.pMic = o.optString("pMic");
             inst.sysMode = o.optBoolean("sys", false);
-            if (inst.shown) { emit("on", "懸浮聽歌按鈕已經開著"); return; }
+            if (inst.shown) { if (!o.optBoolean("quiet", false)) emit("on", "懸浮聽歌按鈕已經開著"); return; }
+            /* 用手機內建歌曲搜尋：不用擷取手機聲音，直接顯示按鈕 */
+            if (inst.sysMode) { KeepAlive.set(a, "lsnf", "懸浮聽歌按鈕開著（點一下開啟歌曲搜尋，長按關閉）"); inst.show(a, false); return; }
             if (Build.VERSION.SDK_INT >= 29 && inst.mp == null) {
                 MediaProjectionManager pm = (MediaProjectionManager) a.getSystemService(Context.MEDIA_PROJECTION_SERVICE);
                 /* Android 14 起：直接要求「整個螢幕」，系統就不會再問「單個應用程式／整個螢幕」（聽其他 App 的聲音本來就要選整個螢幕） */
@@ -212,6 +214,12 @@ final class ListenFloat {
     }
 
     /** 打開手機內建的「歌曲搜尋」（Google 的聽歌辨識）。找不到就回傳 false */
+    /** 手機有沒有內建的歌曲搜尋（不打開） */
+    static boolean hasSysSearch(Context c) {
+        String[] acts = {"com.google.android.googlequicksearchbox.MUSIC_SEARCH", "com.google.android.apps.gsa.searchnow.MUSIC_SEARCH"};
+        for (String act : acts) { try { if (new android.content.Intent(act).resolveActivity(c.getPackageManager()) != null) return true; } catch (Throwable t) { /* ignore */ } }
+        return false;
+    }
     static boolean openSysSearch(Context c) {
         String[][] tries = {
             {"com.google.android.googlequicksearchbox.MUSIC_SEARCH", "com.google.android.googlequicksearchbox"},

@@ -1117,7 +1117,7 @@
 (function () {
   'use strict';
   if (!/^music\./.test(location.hostname)) return;
-  var VER = 26;
+  var VER = 27;
   if (window.__wsMu === VER) return;
   if (window.__wsMuT) clearInterval(window.__wsMuT);
   window.__wsMu = VER;
@@ -1532,8 +1532,35 @@
   function collapsePage() { collapseSoon(); }
   window.__wsMuCollapse = function () { collapseAt = 0; collapsePage(); };
   function click(el) { if (!el) return false; try { el.click(); return true; } catch (e) { return false; } }
+  /* ---------- 收藏連續播放：播放清單存在 YouTube Music 網頁裡（App 在背景、螢幕關著也照樣接下一首）。
+     一首播完先攔下 YouTube Music 自己的「自動播放」，改播清單裡的下一首 ---------- */
+  function fqGet() { try { return JSON.parse(localStorage.getItem('__wsFQ') || 'null'); } catch (e) { return null; } }
+  function fqSet(o) { try { if (o) localStorage.setItem('__wsFQ', JSON.stringify(o)); else localStorage.removeItem('__wsFQ'); } catch (e) {} }
+  function vidNow() { try { return new URLSearchParams(location.search).get('v') || ''; } catch (e) { return ''; } }
+  function fqNext(why) {
+    var fq = fqGet(); if (!fq || !fq.ids || !fq.ids.length) return false;
+    fq.i = (fq.i + 1) % fq.ids.length; fq.t = Date.now(); fqSet(fq);
+    dlog('favq next ' + why + ' -> ' + fq.i + ' ' + fq.ids[fq.i]);
+    try { B.muState(JSON.stringify({fqIdx: fq.i, fqVid: fq.ids[fq.i]})); } catch (e) {}
+    location.href = 'https://music.youtube.com/watch?v=' + fq.ids[fq.i];
+    return true;
+  }
+  if (!window.__wsFQh) {
+    window.__wsFQh = 1;
+    document.addEventListener('ended', function (e) {
+      var t = e.target; if (!t || t.tagName !== 'VIDEO') return;
+      var fq = fqGet(); if (!fq || !fq.ids || !fq.ids.length) return;
+      var cv = vidNow();
+      if (cv && cv !== fq.ids[fq.i]) { dlog('favq stop: playing ' + cv); fqSet(null); return; }   /* 自己換了別首：清單結束 */
+      e.stopImmediatePropagation(); e.preventDefault();
+      fqNext('ended');
+    }, true);
+    /* 換頁後：是清單裡的這首就確定開始播 */
+    setTimeout(function () { var fq = fqGet(); if (fq && fq.t && Date.now() - fq.t < 30000 && vidNow() === fq.ids[fq.i] && window.__wsMuCmd) window.__wsMuCmd('playVid', fq.ids[fq.i]); }, 1800);
+  }
   window.__wsMuCmd = function (c, a) {
     var v = q('video');
+    if (c === 'favq') { var o = null; try { o = a ? JSON.parse(a) : null; } catch (e) {} if (o) o.t = Date.now(); fqSet(o); dlog('favq set ' + (o ? o.i + '/' + o.ids.length : 'off')); return; }
     if (/^(play|playVid|playQuery|toggle|next|prev|q)$/.test(c)) { try { localStorage.removeItem('__wsMuStopped'); } catch (e) {} tapAt = Date.now(); document.documentElement.classList.remove('wsMuOff'); }
     if (c === 'diag') {
       var lay = q('ytmusic-app-layout'), pp = q('ytmusic-player-page'), v0 = q('video'), r0 = pp ? pp.getBoundingClientRect() : null;

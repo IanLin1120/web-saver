@@ -88,7 +88,7 @@ function favMoveItems(k, items){
 }
 function favPlay(k, it, fromQ){
   favBuzz();
-  if(!fromQ && FAVQ && !(FAVQ.L[FAVQ.i] === it && Date.now() - FAVQ.lock < 1000)) FAVQ = null;
+  if(!fromQ && FAVQ) favQClear();
   if(k === 'ytm'){
     YTB.fav = false; YTB.modeMusic = true; YTB.modeHold = Date.now(); ytModeUi(); favShow();
     var u = 'https://music.youtube.com/watch?v=' + it.id;
@@ -117,37 +117,40 @@ function favQueueMenu(k){
     ['shuffle', '隨機播放', function(){ favQStart(k, L, true); }]
   ]);
 }
+function favQSync(){
+  if(!isApp || !NAT.has('muCmd')) return;
+  var a = FAVQ ? JSON.stringify({ids: FAVQ.L.map(function(x){ return x.id; }), i: FAVQ.i}) : '';
+  NAT.call('muCmd', 'favq', a);
+}
+function favQClear(){ if(!FAVQ) return; FAVQ = null; favQSync(); }
 function favQStart(k, L, shuf){
   if(!L.length) return;
   L = L.slice();
   if(shuf && typeof shuffled === 'function') L = shuffled(L);
-  FAVQ = {k: k, L: L, i: 0, shuf: shuf, done: -1, seen: false, lock: Date.now()};
+  FAVQ = {k: k, L: L, i: 0, shuf: shuf, lock: Date.now()};
+  favQSync();
   favPlay(k, L[0], true);
+  /* YouTube Music 剛打開時可能還沒收到清單：再送幾次 */
+  [1500, 4000, 8000].forEach(function(ms){ setTimeout(function(){ if(FAVQ && FAVQ.L === L) favQSync(); }, ms); });
   toast((shuf ? '隨機播放 ' : '依序播放 ') + L.length + ' 首');
 }
 function favQGo(d){
   if(!FAVQ || !FAVQ.L.length) return false;
   var n = FAVQ.i + d;
-  if(n >= FAVQ.L.length){ n = 0; if(FAVQ.shuf && FAVQ.L.length > 2){ var last = FAVQ.L[FAVQ.i]; FAVQ.L = shuffled(FAVQ.L); if(FAVQ.L[0] === last) FAVQ.L.push(FAVQ.L.shift()); } }
+  if(n >= FAVQ.L.length) n = 0;
   if(n < 0) n = FAVQ.L.length - 1;
-  FAVQ.i = n; FAVQ.seen = false; FAVQ.lock = Date.now();
+  FAVQ.i = n; FAVQ.lock = Date.now();
+  favQSync();
   favPlay(FAVQ.k, FAVQ.L[n], true);
   return true;
 }
-/* 每次 YouTube Music 回報播放狀態時檢查：這首快播完了 → 換下一首；跳到不是清單裡的歌（使用者自己換歌）→ 結束連續播放 */
-function favQState(d, prev){
-  if(!FAVQ || d.off) return;
-  var cur = FAVQ.L[FAVQ.i]; if(!cur) return;
-  if(Date.now() - FAVQ.lock < 6000) { if(d.vid === cur.id) FAVQ.seen = true; return; }
-  if(d.vid === cur.id){
-    FAVQ.seen = true;
-    if(d.dur > 5 && d.cur >= d.dur - 1.6 && FAVQ.done !== FAVQ.i){ FAVQ.done = FAVQ.i; favQGo(1); }
-    return;
-  }
-  if(!d.vid) return;
-  /* 換成別首：上一首（清單裡這首）是快播完時被 YouTube Music 自動接走的 → 改播清單的下一首；否則是自己換歌 */
-  if(prev && prev.vid === cur.id && prev.dur && prev.cur >= prev.dur - 15){ FAVQ.done = FAVQ.i; favQGo(1); }
-  else if(FAVQ.seen) FAVQ = null;
+/* YouTube Music 網頁回報：清單換到下一首（網頁自己換的）；或播的歌已經不是清單裡的（自己換了別首）→ 結束連續播放 */
+function favQState(d){
+  if(!FAVQ) return;
+  if(d.fqIdx != null){ FAVQ.i = +d.fqIdx; FAVQ.lock = Date.now(); return; }
+  if(d.off || !d.vid || Date.now() - FAVQ.lock < 15000) return;
+  var cur = FAVQ.L[FAVQ.i];
+  if(cur && d.vid !== cur.id && d.playing) favQClear();
 }
 function favItemMenu(k, it){
   favBuzz();
