@@ -550,23 +550,9 @@ public class Bridge {
     @JavascriptInterface public String lsnDrain() { return ListenFloat.drain(a); }
     @JavascriptInterface public boolean lsnFloatOn() { return ListenFloat.on(); }
     /** 打開手機內建的「歌曲搜尋」（Google 的聽歌辨識）。找不到就回傳 false */
-    @JavascriptInterface public boolean songSearchSys() {
-        String[][] tries = {
-            {"com.google.android.googlequicksearchbox.MUSIC_SEARCH", "com.google.android.googlequicksearchbox"},
-            {"com.google.android.googlequicksearchbox.MUSIC_SEARCH", null},
-            {"com.google.android.apps.gsa.searchnow.MUSIC_SEARCH", null}};
-        for (String[] t : tries) {
-            try {
-                Intent i = new Intent(t[0]);
-                if (t[1] != null) i.setPackage(t[1]);
-                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                if (i.resolveActivity(a.getPackageManager()) == null) continue;
-                a.startActivity(i);
-                return true;
-            } catch (Throwable e) { /* 換下一種 */ }
-        }
-        return false;
-    }
+    @JavascriptInterface public boolean songSearchSys() { boolean ok = ListenFloat.openSysSearch(a); if (ok) ListenFloat.sysAt = System.currentTimeMillis(); return ok; }
+    /** 最近一次打開內建歌曲搜尋的時間（懸浮按鈕打開的也算） */
+    @JavascriptInterface public double sysLsnAt() { return ListenFloat.sysAt; }
     @JavascriptInterface public String micStop() {
         micStop0();
         try {

@@ -282,6 +282,8 @@ function lsnPrompt(mode){ return (mode === 'tap' ? '這是一段從影片或音�
 function lsnFloatToggle(){
   if(!isApp || !NAT.has('lsnFloat')){ toast('懸浮聽歌需要新版 App（請安裝最新的 APK）', true); return; }
   if(NAT.call('lsnFloatOn')){ NAT.call('lsnFloat', 'stop', ''); return; }
+  /* 用手機內建的歌曲搜尋：懸浮按鈕點一下就打開它（不需要 Gemini 金鑰和麥克風） */
+  if(CFG.lsnSys && NAT.has('songSearchSys')){ NAT.call('lsnFloat', 'start', lsnFloatCfg()); if(!lsGet('ws.sysFloatTip', 0)){ lsSet('ws.sysFloatTip', 1); toast('點懸浮按鈕就會打開手機內建的歌曲搜尋；辨識出來後在結果頁按分享 → Terra 瀏覽器'); } return; }
   if(!AICFG.gkey){ toast('聽歌辨識要用 Gemini：請先到「AI 摘要」設定 Gemini 金鑰', true); return; }
   if(!NAT.call('audioOk')){ NAT.call('audioAsk'); toast('請允許使用麥克風，再按一次'); return; }
   NAT.call('lsnFloat', 'start', lsnFloatCfg());
@@ -289,13 +291,14 @@ function lsnFloatToggle(){
 function lsnFloatCfg(){
   var dead = lsGet('ws.aiGDead', {}), chain = [AICFG.gmodel || AI_GFALLBACK[0]];
   AI_GFALLBACK.forEach(function(m){ if(chain.indexOf(m) < 0 && !dead[m]) chain.push(m); });
-  return JSON.stringify({key: AICFG.gkey, chain: chain, pTap: lsnPrompt('tap'), pMic: lsnPrompt('mic')});
+  return JSON.stringify({key: AICFG.gkey, chain: chain, pTap: lsnPrompt('tap'), pMic: lsnPrompt('mic'), sys: !!CFG.lsnSys});
 }
 /* 通知欄快速設定的「聽歌辨識」開關：開啟懸浮按鈕並馬上聽 */
 on('lsnTile', function(){
   if(!isApp || !NAT.has('lsnFloat')) return;
-  if(!AICFG.gkey){ toast('聽歌辨識要用 Gemini：請先到「AI 摘要」設定 Gemini 金鑰', true); return; }
-  if(!NAT.call('audioOk')){ NAT.call('audioAsk'); toast('請允許使用麥克風，再從通知欄按一次', true); return; }
+  var sys = CFG.lsnSys && NAT.has('sysLsnAt');
+  if(!sys && !AICFG.gkey){ toast('聽歌辨識要用 Gemini：請先到「AI 摘要」設定 Gemini 金鑰', true); return; }
+  if(!sys && !NAT.call('audioOk')){ NAT.call('audioAsk'); toast('請允許使用麥克風，再從通知欄按一次', true); return; }
   NAT.call('lsnFloat', 'startListen', lsnFloatCfg());
 });
 on('lsnFloat', function(d){ if(d && d.msg) toast(d.msg, d.st === 'err' || d.st === 'need'); });
@@ -308,7 +311,7 @@ on('lsnSearch', function(d){
 /* 首頁的「聽歌辨識」：直接開懸浮按鈕（浮在 App 和其他 App 上面，不會跳回桌面）；已經開著就馬上聽一次。
    手機不支援懸浮按鈕時才用原本的視窗 */
 function lsnHome(){
-  if(CFG.lsnSys && isApp && NAT.has('songSearchSys')){ lsnSys(); return; }
+  if(CFG.lsnSys && isApp && NAT.has('songSearchSys') && !NAT.has('sysLsnAt')){ lsnSys(); return; }   /* 舊版 App：直接打開 */
   if(isApp && NAT.has('lsnFloat') && NAT.has('lsnDrain')){
     if(NAT.call('lsnFloatOn')){ NAT.call('lsnFloat', 'listen', ''); return; }
     lsnFloatToggle(); return;
@@ -389,7 +392,8 @@ function lsnGoogleQ(u){
   var p = new URLSearchParams(m[1]), q = (p.get('q') || '').trim();
   return q ? {q: q, kg: !!(p.get('kgmid') || p.get('stick'))} : null;
 }
-function lsnSysRecent(){ return Date.now() - (+lsGet('ws.sysLsnAt', 0) || 0) < 30 * 60000; }
+function lsnSysRecent(){ var t = Math.max(+lsGet('ws.sysLsnAt', 0) || 0, isApp && NAT.has('sysLsnAt') ? (+NAT.call('sysLsnAt') || 0) : 0); return Date.now() - t < 30 * 60000; }
+on('lsnSysGo', function(){ lsSet('ws.sysLsnAt', Date.now()); });
 async function lsnFromGoogle(u){
   var g = lsnGoogleQ(u), q = g && g.q;
   if(!q && /^https?:\/\/g\.co\/kgs\//i.test(u) && isApp){
@@ -413,8 +417,8 @@ function openLsnHist(){
   var body = h('div', {class: 'lsnHist'}), chips = h('div', {class: 'chips'}), list = h('div', {class: 'lsnHList'});
   if(isApp && NAT.has('songSearchSys')){
     var sysIn = h('input', {type: 'checkbox'}); sysIn.checked = !!CFG.lsnSys;
-    sysIn.onchange = function(){ buzz(10); setCfg('lsnSys', sysIn.checked); toast(sysIn.checked ? '首頁「聽歌辨識」改用手機內建的歌曲搜尋' : '首頁「聽歌辨識」改回 App 的辨識'); };
-    body.appendChild(h('label', {class: 'lab', style: {marginBottom: '8px'}}, h('span', null, '使用手機內建的歌曲搜尋', h('span', {class: 'sub', text: '首頁「聽歌辨識」改開 Google 的歌曲搜尋；辨識出來後在結果頁按「分享」→ Terra 瀏覽器，就會到 YouTube Music 播放並記在這裡'})), h('span', {class: 'sw'}, sysIn, h('span'))));
+    sysIn.onchange = function(){ buzz(10); setCfg('lsnSys', sysIn.checked); if(NAT.has('lsnFloatOn') && NAT.call('lsnFloatOn')){ NAT.call('lsnFloat', 'stop', ''); setTimeout(lsnFloatToggle, 300); } toast(sysIn.checked ? '首頁「聽歌辨識」改用手機內建的歌曲搜尋' : '首頁「聽歌辨識」改回 App 的辨識'); };
+    body.appendChild(h('label', {class: 'lab', style: {marginBottom: '8px'}}, h('span', null, '使用手機內建的歌曲搜尋', h('span', {class: 'sub', text: '首頁「聽歌辨識」一樣跳出懸浮按鈕，點它就打開 Google 的歌曲搜尋；辨識出來後在結果頁按「分享」→ Terra 瀏覽器，就會到 YouTube Music 播放並記在這裡'})), h('span', {class: 'sw'}, sysIn, h('span'))));
     body.appendChild(h('button', {class: 'btn block', style: {marginBottom: '10px'}, html: icon('listen', 'sm') + '現在用內建歌曲搜尋聽一首', onclick: function(){ sheet.close(); lsnSys(); }}));
   }
   body.appendChild(chips); body.appendChild(list);

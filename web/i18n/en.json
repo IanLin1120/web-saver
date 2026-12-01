@@ -2256,5 +2256,7 @@
 "（YouTube Music 同名歌曲）": " (same-titled song on YouTube Music)",
 "（下載來源）": " (download source)",
 "依序播放 ": "Playing in order: ",
-"隨機播放 ": "Shuffling: "
+"隨機播放 ": "Shuffling: ",
+"點懸浮按鈕就會打開手機內建的歌曲搜尋；辨識出來後在結果頁按分享 → Terra 瀏覽器": "Tap the floating button to open the phone's song search; when it finds the song, Share the result → Terra Browser",
+"首頁「聽歌辨識」一樣跳出懸浮按鈕，點它就打開 Google 的歌曲搜尋；辨識出來後在結果頁按「分享」→ Terra 瀏覽器，就會到 YouTube Music 播放並記在這裡": "“Identify song” still shows the floating button — tap it to open Google's song search; Share the result → Terra Browser to play it in YouTube Music and save it here"
 }

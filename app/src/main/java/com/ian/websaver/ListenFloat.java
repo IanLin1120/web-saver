@@ -61,6 +61,9 @@ final class ListenFloat {
     /** 上次選的聲音來源：tap＝手機內的聲音，mic＝麥克風（快速設定開關用這個） */
     String lastSrc = "tap";
     LinearLayout picker;
+    /** 用手機內建的歌曲搜尋（Google）：點懸浮按鈕就打開它，結果再用「分享」傳回 Terra */
+    volatile boolean sysMode = false;
+    static volatile long sysAt = 0;
 
     private ListenFloat(Context c) {
         app = c.getApplicationContext();
@@ -87,6 +90,7 @@ final class ListenFloat {
             inst.chain = o.optJSONArray("chain") != null ? o.optJSONArray("chain") : new JSONArray().put("gemini-2.5-flash");
             inst.pTap = o.optString("pTap");
             inst.pMic = o.optString("pMic");
+            inst.sysMode = o.optBoolean("sys", false);
             if (inst.shown) { emit("on", "懸浮聽歌按鈕已經開著"); return; }
             if (Build.VERSION.SDK_INT >= 29 && inst.mp == null) {
                 MediaProjectionManager pm = (MediaProjectionManager) a.getSystemService(Context.MEDIA_PROJECTION_SERVICE);
@@ -207,8 +211,37 @@ final class ListenFloat {
         } catch (Throwable t) { /* ignore */ }
     }
 
+    /** 打開手機內建的「歌曲搜尋」（Google 的聽歌辨識）。找不到就回傳 false */
+    static boolean openSysSearch(Context c) {
+        String[][] tries = {
+            {"com.google.android.googlequicksearchbox.MUSIC_SEARCH", "com.google.android.googlequicksearchbox"},
+            {"com.google.android.googlequicksearchbox.MUSIC_SEARCH", null},
+            {"com.google.android.apps.gsa.searchnow.MUSIC_SEARCH", null}};
+        for (String[] t : tries) {
+            try {
+                android.content.Intent i = new android.content.Intent(t[0]);
+                if (t[1] != null) i.setPackage(t[1]);
+                i.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
+                if (i.resolveActivity(c.getPackageManager()) == null) continue;
+                c.startActivity(i);
+                return true;
+            } catch (Throwable e) { /* 換下一種 */ }
+        }
+        return false;
+    }
+
     /** 點一下：沒在聽就開始聽；聽的時候（倒數或辨識中）再點一下就取消 */
     void tap() {
+        if (sysMode && !busy) {
+            hidePicker(); hideCard(); buzz(15);
+            if (openSysSearch(app)) {
+                sysAt = System.currentTimeMillis();
+                try { MainActivity.emit("lsnSysGo", "{}"); } catch (Throwable t) { /* ignore */ }
+            } else {
+                MainActivity.toast("這支手機找不到內建的歌曲搜尋（需要 Google App）");
+            }
+            return;
+        }
         if (busy) { cancel(); return; }
         if (picker != null) { hidePicker(); buzz(12); return; }
         showPicker();
