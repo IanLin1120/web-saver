@@ -1137,3 +1137,5 @@ html[lang]:not([lang^="zh"]) #nav button i{font-size:11px;font-weight:700}
 .ymArtist[onclick],.ymArtist{cursor:pointer}
 .ymArtist{text-decoration:underline;text-decoration-color:color-mix(in srgb,currentColor 35%,transparent);text-underline-offset:3px}
 .favPlayBtn{margin-right:8px;padding:6px 12px;min-height:32px;border-radius:999px}
+.vwErr{color:#f3eadf;text-align:center}
+.vwErr .sub{color:rgba(243,234,223,.75)}

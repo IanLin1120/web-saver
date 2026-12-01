@@ -191,7 +191,7 @@ on('br', function(d){
   bmIconFix();
 });
 on('mediaCount', function(d){ BR.mediaN = (d.dom || 0) + (d.net || 0); renderBr(); });
-on('openUrl', function(u){ u = String(u); var gq = typeof lsnGoogleQ === 'function' && lsnGoogleQ(u); if((/^https?:\/\/g\.co\/kgs\//i.test(u) || gq) && typeof lsnFromGoogle === 'function' && lsnSysRecent()){ lsnFromGoogle(u); return; } if(isApp && YT.idOf(u)){ ytOpen('https://m.youtube.com/watch?v=' + YT.idOf(u)); return; } navigate(u); });
+on('openUrl', function(u){ u = String(u); var gq = typeof lsnGoogleQ === 'function' && lsnGoogleQ(u); if((/^https?:\/\/g\.co\/kgs\//i.test(u) || gq) && typeof lsnFromGoogle === 'function' && lsnSysRecent()){ lsnFromGoogle(u); return; } if(typeof lsnYtVid === 'function' && lsnYtVid(u) && lsnSysRecent()){ lsnFromYtLink(u); return; } if(isApp && YT.idOf(u)){ ytOpen('https://m.youtube.com/watch?v=' + YT.idOf(u)); return; } navigate(u); });
 
 /* ---------- 版面模式（手機版／電腦版／閱讀模式） ---------- */
 var MODES = [['mobile', '手機版', 'phone', '一般手機網頁'], ['desktop', '電腦版', 'monitor', '要求網站顯示電腦版版面'], ['reader', '閱讀模式', 'book', '只顯示文章內容，去除干擾']];

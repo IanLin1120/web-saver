@@ -400,6 +400,20 @@ function lsnGoogleQ(u){
 }
 function lsnSysRecent(){ var t = Math.max(+lsGet('ws.sysLsnAt', 0) || 0, isApp && NAT.has('sysLsnAt') ? (+NAT.call('sysLsnAt') || 0) : 0); return Date.now() - t < 30 * 60000; }
 on('lsnSysGo', function(){ lsSet('ws.sysLsnAt', Date.now()); });
+/* 內建歌曲搜尋的結果頁按「YouTube Music」並選用 Terra 開啟：當成辨識結果記下來並播放 */
+function lsnYtVid(u){ var m = String(u).match(/^https?:\/\/(?:music\.|m\.|www\.)?youtube\.com\/watch\?(?:.*&)?v=([\w-]{11})/i) || String(u).match(/^https?:\/\/youtu\.be\/([\w-]{11})/i); return m ? m[1] : ''; }
+async function lsnFromYtLink(u){
+  var vid = lsnYtVid(u); if(!vid) return false;
+  var title = '', artist = '';
+  try{ var pj = await ytmApi('player', {videoId: vid}), vd = (pj && pj.videoDetails) || {}; title = vd.title || ''; artist = String(vd.author || '').replace(/\s*-\s*Topic$/i, ''); }catch(e){}
+  var rec = {q: (artist ? artist + ' ' : '') + (title || vid), title: title || vid, artist: artist, sure: true, src: 'Google', mode: 'sys', t: Date.now()};
+  lsnRecAdd(rec);
+  var it = LSNH.items.filter(function(x){ return x.q === rec.q; })[0];
+  if(it){ it.vid = vid; LSNH.save(); }
+  lsSet('ws.sysLsnAt', 0);
+  lsnPlay(it || Object.assign(rec, {vid: vid}));
+  return true;
+}
 async function lsnFromGoogle(u){
   var g = lsnGoogleQ(u), q = g && g.q;
   if(!q && /^https?:\/\/g\.co\/kgs\//i.test(u) && isApp){

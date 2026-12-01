@@ -240,6 +240,19 @@ final class ListenFloat {
     void tap() {
         if (busy) { cancel(); return; }
         if (picker != null) { hidePicker(); buzz(12); return; }
+        if (sysMode) {
+            /* 不用選：手機正在播影片／音樂 → 直接旁聽手機裡的聲音（結果顯示在按鈕旁）；
+               沒在播 → 打開手機內建的歌曲搜尋聽外面的聲音 */
+            hideCard();
+            boolean playing = false;
+            try { android.media.AudioManager am = (android.media.AudioManager) app.getSystemService(Context.AUDIO_SERVICE); playing = am != null && am.isMusicActive(); } catch (Throwable t) { /* ignore */ }
+            if (playing && mp != null && !TextUtils.isEmpty(key)) { lastSrc = "tap"; listen("tap"); return; }
+            buzz(15);
+            if (openSysSearch(app)) { sysAt = System.currentTimeMillis(); try { MainActivity.emit("lsnSysGo", "{}"); } catch (Throwable t) { /* ignore */ } }
+            else if (!TextUtils.isEmpty(key)) { lastSrc = "mic"; listen("mic"); }
+            else showCard("找不到歌曲搜尋", "這支手機沒有內建的歌曲搜尋（需要 Google App）", null, null);
+            return;
+        }
         showPicker();
     }
 

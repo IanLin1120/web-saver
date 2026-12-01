@@ -31,7 +31,7 @@ Viewer.open = async function(it, list){
     else if(it.cat === 'zip') await viewZip(it, body);
     else if(typeof officeKind === 'function' && officeKind(it) && officeKind(it) !== 'old'){ this.cleanup = offCleanup; await Office.open(it, body); }
     else await viewOther(it, body);
-  }catch(e){ body.appendChild(h('div', {class: 'empty', html: '<div class="big">⚠️</div>無法開啟這個檔案<br><span class="sub">' + esc(e.message) + '</span>'})); }
+  }catch(e){ body.querySelectorAll('.pdfBadge').forEach(function(b){ b.remove(); }); body.appendChild(h('div', {class: 'empty vwErr', html: '<div class="big">⚠️</div>無法開啟這個檔案<br><span class="sub">' + esc(e.message) + '</span>'})); }
 };
 Viewer.close = function(){
   if(!this.isOpen()) return;
@@ -700,6 +700,7 @@ async function viewAudio(it, body){
 }
 
 /* ---------- PDF（pdf.js，依捲動位置即時繪製，雙指縮放） ---------- */
+var PDFPW = {};
 function pdfSeamless(it){ var v = lsGet('ws.seam:' + it.id, null); return v == null ? !!it.seamless : v; }
 async function viewPdf(it, body){
   if(!window.pdfjsLib) throw new Error('PDF 元件沒有載入');
@@ -708,7 +709,20 @@ async function viewPdf(it, body){
   wrap.appendChild(pages); body.appendChild(wrap); body.appendChild(badge);
   var data = new Uint8Array(await (await Lib.blob(it)).arrayBuffer());
   var task = pdfjsLib.getDocument({data: data});
-  var doc = await task.promise;
+  /* 有密碼的 PDF（例如電信、銀行的電子帳單）：問密碼再打開；這次開著 App 期間同一個檔案不用再輸入 */
+  var pwTried = false;
+  task.onPassword = function(update, reason){
+    var saved = PDFPW[it.id];
+    if(saved && !pwTried){ pwTried = true; update(saved); return; }
+    badge.textContent = '需要密碼';
+    promptDlg(reason === 2 ? '密碼不對，請再輸入一次' : '這個 PDF 有密碼保護，請輸入密碼', '', '開啟 PDF 的密碼', '開啟', 'password').then(function(pw){
+      if(pw == null){ try{ task.destroy(); }catch(e){} return; }
+      pwTried = true; PDFPW[it.id] = pw; badge.textContent = '載入中…'; update(pw);
+    });
+  };
+  var doc;
+  try{ doc = await task.promise; }
+  catch(e){ badge.remove(); if(/destroy|PasswordException|password/i.test(String(e && (e.name + ' ' + e.message)))) throw new Error('沒有輸入密碼，無法打開這個 PDF'); throw e; }
   var n = doc.numPages, Z = 1, base = pdfSeamless(it) ? Math.min(wrap.clientWidth, 1100) : Math.min(wrap.clientWidth - 16, 980);
   var p1 = await doc.getPage(1), vp1 = p1.getViewport({scale: 1}), ratio = vp1.height / vp1.width;
   var info = [];

@@ -2258,5 +2258,10 @@
 "依序播放 ": "Playing in order: ",
 "隨機播放 ": "Shuffling: ",
 "點懸浮按鈕就會打開手機內建的歌曲搜尋；辨識出來後在結果頁按分享 → Terra 瀏覽器": "Tap the floating button to open the phone's song search; when it finds the song, Share the result → Terra Browser",
-"首頁「聽歌辨識」一樣跳出懸浮按鈕，點它就打開 Google 的歌曲搜尋；辨識出來後在結果頁按「分享」→ Terra 瀏覽器，就會到 YouTube Music 播放並記在這裡": "“Identify song” still shows the floating button — tap it to open Google's song search; Share the result → Terra Browser to play it in YouTube Music and save it here"
+"首頁「聽歌辨識」一樣跳出懸浮按鈕，點它就打開 Google 的歌曲搜尋；辨識出來後在結果頁按「分享」→ Terra 瀏覽器，就會到 YouTube Music 播放並記在這裡": "“Identify song” still shows the floating button — tap it to open Google's song search; Share the result → Terra Browser to play it in YouTube Music and save it here",
+"這個 PDF 有密碼保護，請輸入密碼": "This PDF is password-protected. Enter the password",
+"密碼不對，請再輸入一次": "Wrong password, try again",
+"開啟 PDF 的密碼": "PDF password",
+"需要密碼": "Password needed",
+"沒有輸入密碼，無法打開這個 PDF": "No password entered, so the PDF can't be opened"
 }

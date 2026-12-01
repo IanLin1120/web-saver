@@ -335,9 +335,9 @@ function confirmDlg(title, html, okLabel, danger){
     var oc = d.close; d.close = function(){ oc(); if(!done) res(false); };
   });
 }
-function promptDlg(title, value, placeholder, okLabel){
+function promptDlg(title, value, placeholder, okLabel, type){
   return new Promise(function(res){
-    var inp = h('input', {type: 'text', value: value || '', placeholder: placeholder || '', style: {width: '100%', marginTop: '6px'}});
+    var inp = h('input', {type: type || 'text', value: value || '', placeholder: placeholder || '', style: {width: '100%', marginTop: '6px'}});
     var d = dialog(title, '', [[okLabel || '確定', function(){ res(inp.value.trim()); }], ['取消', function(){ res(null); }, '']]);
     d.el.insertBefore(inp, d.el.querySelector('.acts'));
     inp.addEventListener('keydown', function(e){ if(e.key === 'Enter'){ res(inp.value.trim()); d.close(); } });
