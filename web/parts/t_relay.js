@@ -9,7 +9,8 @@ var RELAY = {
   PAGE: 'https://ianlin1120.github.io/web-saver/get.html',
   API: 'https://api.github.com', RAW: 'https://raw.githubusercontent.com', REPO: 'web-saver-relay',
   PIPE: 'https://ppng.io', CHUNK: 6 * 1024 * 1024, KEEP_MIN: 60,
-  cfg: Object.assign({gh: '', login: '', pipe: ''}, lsGet('ws.relay', {})),
+  cfg: Object.assign({gh: '', login: '', pipe: '', keep: 60}, lsGet('ws.relay', {})),
+  ACK: 'https://ntfy.sh/',
   save: function(){ lsSet('ws.relay', this.cfg); }
 };
 function rlB64u(u8){ var s = ''; for(var i = 0; i < u8.length; i++) s += String.fromCharCode(u8[i]); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); }
@@ -48,7 +49,9 @@ async function rlGhSend(items, onStep, sig){
     var b = await rlGh(base + '/blobs', 'POST', {content: await rlBlobB64(u8), encoding: 'base64'});
     tree.push({path: path, mode: '100644', type: 'blob', sha: b.sha});
   }
-  var man = rlManifest(items);
+  var man = rlManifest(items), keep = +RELAY.cfg.keep || RELAY.KEEP_MIN;
+  /* 對方全部下載完會在這個（只有網址裡的金鑰才看得到的）頻道留一句「收到了」，App 看到就自動刪掉暫存 */
+  man.ack = RELAY.ACK + 'ws-ack-' + rlId() + rlId(); man.exp = Date.now() + keep * 60000;
   for(var i = 0; i < items.length; i++){
     var bl = await Lib.blob(items[i]); man.files[i].s = bl.size; man.files[i].c = Math.max(1, Math.ceil(bl.size / RELAY.CHUNK));
     for(var c = 0; c < man.files[i].c; c++){
@@ -62,8 +65,8 @@ async function rlGhSend(items, onStep, sig){
   var t = await rlGh(base + '/trees', 'POST', {tree: tree});
   var cm = await rlGh(base + '/commits', 'POST', {message: 'transfer ' + id, tree: t.sha, parents: []});
   await rlGh(base + '/refs', 'POST', {ref: 'refs/heads/t-' + id, sha: cm.sha});
-  var pend = lsGet('ws.relayPend', []); pend.push({id: id, login: login, at: Date.now()}); lsSet('ws.relayPend', pend);
-  return {id: id, url: RELAY.PAGE + '#g/' + login + '/' + id + '/' + rlB64u(k.raw) + (RELAY.RAW !== 'https://raw.githubusercontent.com' ? '/' + rlB64u(new TextEncoder().encode(RELAY.RAW)) : '')};
+  var pend = lsGet('ws.relayPend', []); pend.push({id: id, login: login, at: Date.now(), keep: keep, ack: man.ack}); lsSet('ws.relayPend', pend);
+  return {id: id, keep: keep, url: RELAY.PAGE + '#g/' + login + '/' + id + '/' + rlB64u(k.raw) + (RELAY.RAW !== 'https://raw.githubusercontent.com' ? '/' + rlB64u(new TextEncoder().encode(RELAY.RAW)) : '')};
 }
 async function rlGhDelete(id){
   var pend = lsGet('ws.relayPend', []), p = pend.filter(function(x){ return x.id === id; })[0];
@@ -74,16 +77,47 @@ async function rlGhDelete(id){
   return true;
 }
 /* 忘了按刪除、或 App 中途被關掉：超過保留時間的暫存，下次開 App 自動刪 */
-function rlSweep(){
-  if(!RELAY.cfg.gh) return;
-  lsGet('ws.relayPend', []).forEach(function(p){ if(Date.now() - p.at > RELAY.KEEP_MIN * 60000) rlGhDelete(p.id); });
+/* 對方是否已經全部下載完（對方的下載頁會在 ack 頻道留言） */
+async function rlAcked(p){
+  if(!p.ack) return false;
+  try{ var r = await fetch(p.ack + '/json?poll=1&since=all', {cache: 'no-store'}); if(!r.ok) return false; return /"event":"message"/.test(await r.text()); }catch(e){ return false; }
 }
-setTimeout(rlSweep, 6000); setInterval(rlSweep, 5 * 60000);
+var RL_SWEEPING = false;
+async function rlSweep(){
+  if(!RELAY.cfg.gh || RL_SWEEPING) return;
+  RL_SWEEPING = true;
+  try{
+    var L = lsGet('ws.relayPend', []);
+    for(var i = 0; i < L.length; i++){
+      var p = L[i];
+      if(Date.now() - p.at > (p.keep || RELAY.KEEP_MIN) * 60000){ await rlGhDelete(p.id); continue; }
+      if(await rlAcked(p)){ if(await rlGhDelete(p.id)){ toast('✓ 對方已經下載完，GitHub 上的暫存已自動刪除'); if(RELAY.onAck) RELAY.onAck(p.id); } }
+    }
+  }finally{ RL_SWEEPING = false; }
+}
+setTimeout(rlSweep, 6000); setInterval(function(){ if(lsGet('ws.relayPend', []).length) rlSweep(); }, 60000);
 
 /* ---------- 公用中繼（piping）：每個檔案一條連線，對方來拿的時候才開始傳 ---------- */
 async function rlPipeSend(items, onState, sig){
   var srv = (RELAY.cfg.pipe || RELAY.PIPE).replace(/\/+$/, ''), k = await rlKey(), id = rlId() + rlId();
   var url = RELAY.PAGE + '#p/' + id + '/' + rlB64u(k.raw) + (srv !== RELAY.PIPE ? '/' + rlB64u(new TextEncoder().encode(srv)) : '');
+  /* App 版：交給原生程式在背景傳（切到別的 App、從最近使用滑掉都會繼續等對方下載） */
+  if(isApp && NAT.has('relayPipeStart') && items.every(function(it){ return it.id && !String(it.id).startsWith('web_'); })){
+    var rr = NAT.call('relayPipeStart', JSON.stringify({srv: srv, id: id, key: rlB64u(k.raw), files: items.map(function(it){ return {id: it.id, name: it.name}; })}));
+    if(rr === 'busy') throw new Error('還有一份公用中繼正在傳，請等它傳完或先取消');
+    if(rr !== 'ok') throw new Error('無法開始（' + rr + '）');
+    var run0 = new Promise(function(res, rej){
+      RELAY.pipeCb = function(d){
+        if(d.s === 'wait') onState('wait');
+        else if(d.s === 'send') onState('send', d.i, d.name);
+        else if(d.s === 'done'){ RELAY.pipeCb = null; onState('done'); res(); }
+        else if(d.s === 'cancel'){ RELAY.pipeCb = null; rej(new Error('已取消')); }
+        else if(d.s === 'err'){ RELAY.pipeCb = null; rej(new Error(d.name || '傳送失敗')); }
+      };
+    });
+    onState('wait');
+    return {url: url, run: run0, bg: true};
+  }
   var man = rlManifest(items), blobs = [];
   for(var i = 0; i < items.length; i++){ var b = await Lib.blob(items[i]); blobs.push(b); man.files[i].s = b.size; man.files[i].c = Math.max(1, Math.ceil(b.size / RELAY.CHUNK)); }
   async function put(name, body){
@@ -110,6 +144,7 @@ async function rlPipeSend(items, onState, sig){
   return {url: url, run: run};
 }
 
+on('relayPipe', function(d){ if(typeof d === 'string') try{ d = JSON.parse(d); }catch(e){ d = {}; } if(RELAY.pipeCb) RELAY.pipeCb(d || {}); });
 /* ---------- 畫面：放在「無線傳到電腦／其他手機」面板裡 ---------- */
 function relayPane(body, mode, items, redraw){
   var ctl = new AbortController(), alive = true;
@@ -141,14 +176,20 @@ function relayPane(body, mode, items, redraw){
       body.appendChild(h('div', {class: 'note', html: 'App 會在你的 GitHub 自動建立一個公開倉庫 <b>' + RELAY.REPO + '</b> 當中繼站。檔案上傳前會先在手機加密，別人就算看到倉庫也打不開；傳完會把暫存刪掉。'}));
       paintIcons(body); return stop;
     }
-    var st = h('div', {class: 'note', text: '按「開始上傳」後，檔案會加密並暫存到你的 GitHub（' + (RELAY.cfg.login || '') + '/' + RELAY.REPO + '）。'}); body.appendChild(st);
+    var KEEPS = [[30, '30 分鐘'], [60, '1 小時'], [360, '6 小時'], [1440, '1 天'], [4320, '3 天'], [10080, '7 天']];
+    function keepLabel(m){ var k = KEEPS.filter(function(x){ return x[0] === m; })[0]; return k ? k[1] : m + ' 分鐘'; }
+    var kRow = h('div', {class: 'chips', style: {margin: '6px 0 10px'}});
+    KEEPS.forEach(function(k){ kRow.appendChild(h('button', {class: 'chip' + ((+RELAY.cfg.keep || 60) === k[0] ? ' on' : ''), text: k[1], onclick: function(){ RELAY.cfg.keep = k[0]; RELAY.save(); buzz(8); kRow.querySelectorAll('.chip').forEach(function(c){ c.classList.toggle('on', c === this); }, this); }})); });
+    body.appendChild(h('div', {class: 'sub', text: '對方可以下載的時間（超過就自動刪除）'})); body.appendChild(kRow);
+    var st = h('div', {class: 'note', text: '按「開始上傳」後，檔案會加密並暫存到你的 GitHub（' + (RELAY.cfg.login || '') + '/' + RELAY.REPO + '）。對方全部下載完，暫存會自動刪除。'}); body.appendChild(st);
     var bar = h('div', {class: 'btn-row'}); body.appendChild(bar);
     var go = h('button', {class: 'btn pri', html: icon('share', 'sm') + '開始上傳', onclick: async function(){
       go.disabled = true; st.textContent = '準備中…';
       try{
         var r = await rlGhSend(items, function(d, t, name){ if(alive) st.textContent = '上傳中 ' + Math.round(d / t * 100) + '%（' + fmtSize(d) + ' / ' + fmtSize(t) + '）・' + name; }, ctl.signal);
         if(!alive){ rlGhDelete(r.id); return; }
-        bar.textContent = ''; st.className = 'note'; st.innerHTML = '<b>✓ 上傳完成。</b>把下面的 QR Code 或網址給對方，對方在任何網路都能下載。<br>對方下載完之後請按「對方收到了，刪除暫存」；沒按的話 ' + RELAY.KEEP_MIN + ' 分鐘後也會自動刪除。';
+        bar.textContent = ''; kRow.remove(); st.className = 'note'; st.innerHTML = '<b>✓ 上傳完成。</b>把下面的 QR Code 或網址給對方，對方在任何網路都能下載。<br>對方<b>全部下載完會自動刪除</b>暫存；沒人下載的話 <b>' + keepLabel(r.keep) + '</b> 後也會自動刪除（App 沒開著時，會在下次打開 App 時刪）。';
+        RELAY.onAck = function(aid){ if(aid === r.id && alive){ st.innerHTML = '<b>✓ 對方已經全部下載完</b>，GitHub 上的暫存已自動刪除。'; buzz(20); } };
         qrBox(r.url);
         body.appendChild(h('div', {class: 'btn-row'},
           h('button', {class: 'btn', html: icon('copy', 'sm') + '複製網址', onclick: function(){ copyText(r.url); }}),
@@ -166,20 +207,26 @@ function relayPane(body, mode, items, redraw){
   }
 
   /* 公用中繼 */
-  var st2 = h('div', {class: 'note', text: '準備中…'}); body.appendChild(st2);
+  var st2 = h('div', {class: 'note', text: '準備中…'}), pipeBg = isApp && NAT.has('relayPipeStart'); body.appendChild(st2);
+  if(pipeBg && NAT.call('relayPipeState')){
+    st2.textContent = '上一份公用中繼還在背景等對方下載（通知列可以看到）。要重新傳，先取消它。';
+    body.appendChild(h('div', {class: 'btn-row'}, h('button', {class: 'btn dang', html: icon('x', 'sm') + '取消背景傳送', onclick: function(){ NAT.call('relayPipeCancel'); toast('已取消'); setTimeout(redraw, 400); }})));
+    paintIcons(body); return stop;
+  }
   rlPipeSend(items, function(s, i, name){
     if(!alive) return;
     st2.className = 'note';
-    st2.textContent = s === 'wait' ? '等待對方打開連結…（這個畫面要開著）' : s === 'enc' ? '加密中（' + (i + 1) + '/' + items.length + '）・' + name
+    st2.textContent = s === 'wait' ? (pipeBg ? '等待對方打開連結…（可以關掉這個畫面或切到別的 App，會在背景繼續等）' : '等待對方打開連結…（這個畫面要開著）') : s === 'enc' ? '加密中（' + (i + 1) + '/' + items.length + '）・' + name
       : s === 'send' ? '傳送中（' + (i + 1) + '/' + items.length + '）・' + name + '　對方那邊按下載後才會開始傳' : '✓ 全部傳完了';
     if(s === 'done') buzz(20);
   }, ctl.signal).then(function(r){
     if(!alive) return;
-    body.appendChild(h('div', {class: 'sub', html: '把 QR Code 或網址給對方。檔案是<b>即時轉送</b>：對方打開連結、按下載時才開始傳，所以傳完之前這個畫面要開著；每個檔案只能下載一次。'}));
+    body.appendChild(h('div', {class: 'sub', html: r.bg ? '把 QR Code 或網址給對方。檔案是<b>即時轉送</b>：對方打開連結、按下載時才開始傳。App 會在<b>背景</b>等對方下載（通知列看得到），可以關掉這個畫面、切到別的 App，或從最近使用滑掉；每個檔案只能下載一次。' : '把 QR Code 或網址給對方。檔案是<b>即時轉送</b>：對方打開連結、按下載時才開始傳，所以傳完之前這個畫面要開著；每個檔案只能下載一次。'}));
     qrBox(r.url);
     body.appendChild(h('div', {class: 'btn-row'},
       h('button', {class: 'btn', html: icon('copy', 'sm') + '複製網址', onclick: function(){ copyText(r.url); }}),
       h('button', {class: 'btn', html: icon('share', 'sm') + '傳給對方', onclick: function(){ if(isApp && NAT.has('shareText')) NAT.call('shareText', r.url); else if(navigator.share) navigator.share({url: r.url}).catch(function(){}); else copyText(r.url); }})));
+    if(r.bg) body.appendChild(h('div', {class: 'btn-row'}, h('button', {class: 'btn dang', html: icon('x', 'sm') + '取消傳送', onclick: function(){ NAT.call('relayPipeCancel'); }})));
     var pi = h('input', {style: {width: '100%', margin: '8px 0'}, placeholder: RELAY.PIPE, value: RELAY.cfg.pipe || ''});
     body.appendChild(h('details', {class: 'note'}, h('summary', {html: '<b>中繼站是誰的？可以換嗎？</b>'}), h('div', null,
       h('p', {html: '預設用公開的免費中繼站 <b>ppng.io</b>（開源的 Piping Server，別人架設的）。檔案只是「經過」不會存下來，而且在手機就已加密，中繼站看不到內容。它是別人的免費服務，偶爾可能連不上。'}),
@@ -271,6 +318,7 @@ function relayReceive(url){
         await w.end();
         rows[i].textContent = fmtSize(f.s) + '・✓ 已存到檔案庫';
       }
+      if(man.ack) fetch(man.ack, {method: 'POST', body: 'done'}).catch(function(){});   /* 告訴對方：全部收到了（對方 App 會自動刪掉暫存） */
       await Lib.refresh(); if(typeof renderLib === 'function') renderLib();
       buzz(20); st.textContent = '✓ 完成：' + man.files.length + ' 個檔案（' + fmtSize(tot) + '）已存到檔案庫。';
       body.appendChild(h('div', {class: 'btn-row'}, h('button', {class: 'btn pri', html: icon('folder', 'sm') + '打開檔案庫', onclick: function(){ sheet.close(); showView('lib'); }})));

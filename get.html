@@ -74,7 +74,14 @@ button:disabled{opacity:.5;cursor:default}
       sub.textContent = size(man.files[i].s) + '・已存到下載資料夾';
     }catch(e){ btn.disabled = false; btn.textContent = '重試'; sub.textContent = '失敗：' + (e.message || e) + (mode === 'p' ? '（請對方重新分享）' : ''); sub.className = 'mut err'; throw e; }
   }
-  async function run(list){ if(busy) return; busy = true; $('allB').disabled = true; try{ for(var k = 0; k < list.length; k++) await dl(list[k]); st('✓ 完成。檔案在瀏覽器的「下載」資料夾。', 'ok'); }catch(e){} busy = false; $('allB').disabled = false; }
+  var acked = false;
+  /* 全部檔案都下載過一次：告訴對方「收到了」，對方 App 會自動刪掉雲端暫存 */
+  function ackIfAll(){
+    if(acked || !man || !man.ack) return;
+    for(var i = 0; i < man.files.length; i++) if(!$('r' + i).dataset.done) return;
+    acked = true; fetch(man.ack, {method: 'POST', body: 'done'}).catch(function(){});
+  }
+  async function run(list){ if(busy) return; busy = true; $('allB').disabled = true; try{ for(var k = 0; k < list.length; k++) await dl(list[k]); ackIfAll(); st('✓ 完成。檔案在瀏覽器的「下載」資料夾。' + (mode === 'g' && man.ack ? '（已通知對方，雲端暫存會自動刪除）' : ''), 'ok'); }catch(e){} busy = false; $('allB').disabled = false; }
   (async function(){
     try{
       if(mode === 'g' && H.length >= 4){
@@ -92,7 +99,8 @@ button:disabled{opacity:.5;cursor:default}
       try{ man = JSON.parse(new TextDecoder().decode(await dec(new Uint8Array(await r.arrayBuffer())))); }
       catch(e){ st('解不開：連結裡的金鑰不對，請對方重新分享。', 'err'); return; }
       var tot = 0; man.files.forEach(function(f){ tot += f.s; });
-      st('共 ' + man.files.length + ' 個檔案（' + size(tot) + '）。' + (mode === 'p' ? '檔案是即時從對方手機傳過來，下載完之前請不要關掉這一頁；每個檔案只能下載一次，會依序下載。' : ''));
+      var expTxt = man.exp ? '可以下載到 ' + new Date(man.exp).toLocaleString('zh-TW', {month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit'}) + '。' : '';
+      st('共 ' + man.files.length + ' 個檔案（' + size(tot) + '）。' + (mode === 'g' ? expTxt : '') + (mode === 'p' ? '檔案是即時從對方手機傳過來，下載完之前請不要關掉這一頁；每個檔案只能下載一次，會依序下載。' : ''));
       var L = $('list'); L.hidden = false;
       man.files.forEach(function(f, i){
         var row = document.createElement('div'); row.className = 'row'; row.id = 'r' + i;

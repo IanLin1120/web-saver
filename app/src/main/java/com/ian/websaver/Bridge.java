@@ -550,6 +550,10 @@ public class Bridge {
     /** 懸浮聽歌辨識出來、還沒收進紀錄的結果（讀走就清空） */
     @JavascriptInterface public String lsnDrain() { return ListenFloat.drain(a); }
     @JavascriptInterface public boolean lsnFloatOn() { return ListenFloat.on(); }
+    /** 公用中繼傳檔：原生背景傳送（App 滑掉也繼續） */
+    @JavascriptInterface public String relayPipeStart(String cfg) { return RelayPipe.start(a, cfg); }
+    @JavascriptInterface public void relayPipeCancel() { RelayPipe.cancel(a); }
+    @JavascriptInterface public String relayPipeState() { return RelayPipe.busy() ? RelayPipe.state() : ""; }
     /** 打開手機內建的「歌曲搜尋」（Google 的聽歌辨識）。找不到就回傳 false */
     @JavascriptInterface public boolean songSearchSys() { boolean ok = ListenFloat.openSysSearch(a); if (ok) ListenFloat.sysAt = System.currentTimeMillis(); return ok; }
     /** 最近一次打開內建歌曲搜尋的時間（懸浮按鈕打開的也算） */
