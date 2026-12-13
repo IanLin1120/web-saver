@@ -749,9 +749,7 @@
     var G = null, lastTap = {t: 0, side: ''}, tapT = 0, combo = {n: 0, side: '', t: 0}, bright = 0.5;
     function lvl(kind, f) { $('lvl').classList.add('on'); $('lvlI').textContent = kind === 'vol' ? '🔊' : '☀'; $('lvlB').style.width = Math.round(f * 100) + '%'; $('lvlT').textContent = Math.round(f * 100) + '%'; }
     root.addEventListener('pointerdown', function (e) {
-      if (e.target.closest && (e.target.closest('.bar') || e.target.closest('.sheet') || e.target.closest('.scrim'))) return;
-      /* 從中間的按鈕（播放／快轉）開始往下滑也要能縮小／離開全螢幕；只是點一下就照常按按鈕 */
-      if (e.target.closest && e.target.closest('button')) { if (!root.classList.contains('locked')) G = {x: e.clientX, y: e.clientY, t: Date.now(), mode: '', btn: true}; return; }
+      if (e.target.closest && (e.target.closest('button') || e.target.closest('.bar') || e.target.closest('.sheet') || e.target.closest('.scrim'))) return;
       if (root.classList.contains('locked')) { $('ulk').style.display = 'grid'; setTimeout(function () { $('ulk').style.display = ''; }, 2500); return; }
       var r = root.getBoundingClientRect(), v = vid(), fx = (e.clientX - r.left) / r.width;
       G = {x: e.clientX, y: e.clientY, t: Date.now(), w: r.width, h: r.height, zone: fx < 0.33 ? 'l' : fx > 0.67 ? 'r' : 'c', mode: '', v0: v ? (v.muted ? 0 : v.volume) : 1, b0: bright, c0: v ? v.currentTime : 0};
@@ -761,7 +759,6 @@
     root.addEventListener('pointermove', function (e) {
       if (!G) return;
       var dx = e.clientX - G.x, dy = G.y - e.clientY;
-      if (G.btn) { if (!G.mode && Math.abs(dy) > 20 && Math.abs(dy) > Math.abs(dx) * 1.4) G.mode = 'fsSwipe'; else if (!G.mode && Math.abs(dx) > 24) G = null; return; }
       if (!G.mode) {
         if (Math.abs(dy) > 20 && Math.abs(dy) > Math.abs(dx) * 1.4) G.mode = 'fsSwipe'; /* 上下滑：只用來進入／離開全螢幕（不調音量、亮度） */
         else if (Math.abs(dx) > 24 && Math.abs(dx) > Math.abs(dy) * 1.4) G.mode = 'seek';
@@ -779,7 +776,6 @@
       $('lvl').classList.remove('on'); $('pvw').classList.remove('on');
       if (g.mode === 'hold') { W.hold = false; var vv = vid(); if (vv) vv.playbackRate = getSpeed(); return; }
       if (g.mode === 'seek') { var v = vid(); if (v && W.scrubTo != null) v.currentTime = W.scrubTo; W.scrubTo = null; return; }
-      if (g.btn && g.mode !== 'fsSwipe') return;
       if (g.mode === 'fsSwipe') { var dyy = g.y - e.clientY; if (dyy > 50 && !isFs()) setFs(true); else if (dyy < -50 && isFs()) setFs(false); else if (dyy < -50 && window.top !== window) { try { window.top.postMessage({ws: 'ytw', c: 'wantMini'}, '*'); } catch (x) {} } return; }
       if (g.mode) return;
       if (Date.now() - g.t > 450) return;
@@ -1163,6 +1159,7 @@
    在首頁／搜尋／頻道點影片 → 影片開在上面一層（首頁留在底下，不會重新整理）；
    按 ⌄、往下滑或按返回 → 縮成右下角小視窗，邊看邊滑首頁找下一部；點小視窗放大；按 ✕ 關掉，首頁原封不動 ============ */
 (function () {
+  return;   /* 觀看視窗已停用：YouTube 恢復原本的操作方式 */
   if (window.top !== window || window.__wsWatchInit) return;
   if (!/(^|\.)youtube\.com$/.test(location.hostname) || /^music\./.test(location.hostname)) return;
   try { if (window.__wsCfg && window.__wsCfg.grab) return; } catch (e) {}
@@ -1501,7 +1498,7 @@
 (function () {
   'use strict';
   if (!/^music\./.test(location.hostname)) return;
-  var VER = 31;
+  var VER = 32;
   if (window.__wsMu === VER) return;
   if (window.__wsMuT) clearInterval(window.__wsMuT);
   window.__wsMu = VER;
