@@ -776,7 +776,7 @@
       $('lvl').classList.remove('on'); $('pvw').classList.remove('on');
       if (g.mode === 'hold') { W.hold = false; var vv = vid(); if (vv) vv.playbackRate = getSpeed(); return; }
       if (g.mode === 'seek') { var v = vid(); if (v && W.scrubTo != null) v.currentTime = W.scrubTo; W.scrubTo = null; return; }
-      if (g.mode === 'fsSwipe') { var dyy = g.y - e.clientY; if (dyy > 50 && !isFs()) setFs(true); else if (dyy < -50 && isFs()) setFs(false); return; }
+      if (g.mode === 'fsSwipe') { var dyy = g.y - e.clientY; if (dyy > 50 && !isFs()) setFs(true); else if (dyy < -50 && isFs()) setFs(false); else if (dyy < -50 && window.top !== window) { try { window.top.postMessage({ws: 'ytw', c: 'wantMini'}, '*'); } catch (x) {} } return; }
       if (g.mode) return;
       if (Date.now() - g.t > 450) return;
       var now = Date.now(), side = g.zone === 'c' ? '' : g.zone;
@@ -1090,6 +1090,179 @@
       if (stuck > 24) { stuck = 0; try { v.currentTime = Math.min(d - 0.2, be + 0.05); } catch (e) {} }
     }, 300);
   })();
+
+  /* ---------- 在 App 的「觀看視窗」裡播放（首頁留在底下不重新整理；可以縮成右下角小視窗） ----------
+     這一頁是被首頁用 iframe 開的：回報播放狀態給首頁，收到「縮小」就只留影片畫面 */
+  if (window.top !== window && !MUSIC()) (function () {
+    var MI = {on: false, saved: []};
+    function post(o) { o.ws = 'ytw'; try { window.top.postMessage(o, '*'); } catch (e) {} }
+    var mcss = document.createElement('style');
+    mcss.textContent = 'html.__wsmini #__ws_skin{display:none!important}html.__wsmini,html.__wsmini body{overflow:hidden!important;background:#000!important}' +
+      'html.__wsmini .html5-video-container{position:absolute!important;inset:0!important;width:100%!important;height:100%!important}' +
+      'html.__wsmini .html5-video-player video{position:absolute!important;left:0!important;top:0!important;width:100%!important;height:100%!important;object-fit:contain!important;transform:none!important}' +
+      'html.__wsmini ytm-mobile-topbar-renderer,html.__wsmini .mobile-topbar-header{display:none!important}';
+    (document.head || document.documentElement).appendChild(mcss);
+    function setMini(on) {
+      if (MI.on === on) return;
+      MI.on = on;
+      if (on && FS.on) setFs(false);
+      var p = playerEl();
+      if (on) {
+        MI.saved = [];
+        MI.y = window.scrollY;
+        window.scrollTo(0, 0);
+        for (var el = p; el && el !== document.documentElement && el !== document.body; el = el.parentElement) {
+          MI.saved.push([el, el.getAttribute('style')]);
+          el.style.setProperty('transform', 'none', 'important'); el.style.setProperty('contain', 'none', 'important'); el.style.setProperty('z-index', '2147483000', 'important');
+        }
+        if (p) ['position:fixed', 'left:0', 'top:0', 'right:0', 'bottom:0', 'width:100vw', 'height:100vh', 'max-width:none', 'max-height:none', 'margin:0', 'background:#000'].forEach(function (d) { var kv = d.split(':'); p.style.setProperty(kv[0], kv[1], 'important'); });
+        document.documentElement.classList.add('__wsmini');
+      } else {
+        MI.saved.forEach(function (x) { if (x[1] == null) x[0].removeAttribute('style'); else x[0].setAttribute('style', x[1]); });
+        MI.saved = [];
+        document.documentElement.classList.remove('__wsmini');
+        if (MI.y) setTimeout(function () { window.scrollTo(0, MI.y); }, 60);
+      }
+      setTimeout(function () { try { window.dispatchEvent(new Event('resize')); } catch (e) {} }, 200);
+    }
+    window.addEventListener('message', function (e) {
+      var d = e.data || {};
+      if (d.ws !== 'ytw-cmd') return;
+      var v = vid();
+      if (d.c === 'mini') setMini(!!d.on);
+      else if (d.c === 'toggle' && v) { if (v.paused) { var pr = v.play(); if (pr && pr.catch) pr.catch(function () {}); } else v.pause(); }
+      else if (d.c === 'stop' && v) v.pause();
+    });
+    var lastK = '';
+    setInterval(function () {
+      var v = vid(), o = {c: 'st', playing: !!(v && !v.paused && !v.ended), id: videoId(), title: String(document.title || '').replace(/\s*-\s*YouTube$/, ''), url: location.href, fs: !!FS.on};
+      var k = JSON.stringify(o); if (k === lastK) return; lastK = k; post(o);
+    }, 500);
+  })();
+})();
+
+/* ============ YouTube 首頁的「觀看視窗」：點影片不離開首頁，影片開在上面一層；
+   往下滑（或按返回）縮成右下角小視窗，邊看邊滑首頁找下一部；關掉小視窗首頁原封不動（不重新整理） ============ */
+(function () {
+  if (window.top !== window || window.__wsWatchInit) return;
+  if (!/(^|\.)youtube\.com$/.test(location.hostname) || /^music\./.test(location.hostname)) return;
+  try { if (window.__wsCfg && window.__wsCfg.grab) return; } catch (e) {}
+  window.__wsWatchInit = 1;
+  var ov = null, ifr = null, state = '', st = {}, css = null;
+  function isWatch() { return /^\/(watch|shorts|live)/.test(location.pathname); }
+  function off() { try { return localStorage.getItem('__wsWatchOv') === '0'; } catch (e) { return false; } }
+  function addCss() {
+    if (css) return;
+    css = document.createElement('style');
+    css.textContent = '#__ws_watch{position:fixed;z-index:2147483600;background:#000;overflow:hidden;transition:left .28s cubic-bezier(.2,.8,.2,1),top .28s cubic-bezier(.2,.8,.2,1),width .28s cubic-bezier(.2,.8,.2,1),height .28s cubic-bezier(.2,.8,.2,1),border-radius .28s}' +
+      '#__ws_watch.full{left:0;top:0;width:100vw;height:100vh;border-radius:0}' +
+      '#__ws_watch.mini{left:calc(100vw - 54vw - 10px);top:calc(100vh - 30.4vw - 62px);width:54vw;height:30.4vw;border-radius:12px;box-shadow:0 10px 28px rgba(0,0,0,.45)}' +
+      '#__ws_watch iframe{position:absolute;inset:0;width:100%;height:100%;border:0;background:#fff}' +
+      '#__ws_watch .tap{position:absolute;inset:0;display:none;z-index:2}#__ws_watch.mini .tap{display:block}' +
+      '#__ws_watch .mb{position:absolute;z-index:3;width:34px;height:34px;border-radius:50%;border:0;background:rgba(0,0,0,.55);color:#fff;display:none;place-items:center;padding:0}' +
+      '#__ws_watch .mb svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}' +
+      '#__ws_watch.mini .mb{display:grid}#__ws_watch .pp{left:6px;bottom:6px}#__ws_watch .cl{right:6px;top:6px}' +
+      '#__ws_watch .dn{position:absolute;z-index:3;left:6px;top:6px;width:38px;height:38px;border-radius:50%;border:0;background:rgba(0,0,0,.45);color:#fff;display:none;place-items:center;padding:0}' +
+      '#__ws_watch.full .dn{display:grid}#__ws_watch.fs .dn{display:none}#__ws_watch .dn svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}' +
+      'html.__wswfull,html.__wswfull body{overflow:hidden!important}';
+    (document.head || document.documentElement).appendChild(css);
+  }
+  var SV = {pause: '<svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></svg>', play: '<svg viewBox="0 0 24 24" style="fill:currentColor;stroke:none"><path d="M8 5.5v13l10.5-6.5z"/></svg>', x: '<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>', dn: '<svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg>'};
+  function cmd(c, extra) { try { var o = {ws: 'ytw-cmd', c: c}; for (var k in extra || {}) o[k] = extra[k]; ifr.contentWindow.postMessage(o, '*'); } catch (e) {} }
+  function setState(s) {
+    if (!ov) return;
+    state = s;
+    ov.classList.toggle('full', s === 'full'); ov.classList.toggle('mini', s === 'mini');
+    document.documentElement.classList.toggle('__wswfull', s === 'full');
+    cmd('mini', {on: s === 'mini'});
+  }
+  function close() {
+    if (!ov) return;
+    cmd('stop');
+    var o = ov; ov = null; ifr = null; state = ''; st = {};
+    document.documentElement.classList.remove('__wswfull');
+    try { o.remove(); } catch (e) {}
+  }
+  function open(u) {
+    addCss();
+    u.searchParams.set('wsfr', '1');
+    if (ov && ifr) {
+      try { ifr.contentWindow.location.replace(u.toString()); } catch (e) { ifr.src = u.toString(); }
+      setState('full');
+      return;
+    }
+    ov = document.createElement('div'); ov.id = '__ws_watch'; ov.className = 'full';
+    ifr = document.createElement('iframe');
+    ifr.setAttribute('allow', 'autoplay; fullscreen; picture-in-picture; encrypted-media');
+    ifr.setAttribute('allowfullscreen', '');
+    ifr.src = u.toString();
+    var tap = document.createElement('div'); tap.className = 'tap';
+    tap.addEventListener('click', function (e) { e.stopPropagation(); setState('full'); });
+    var pp = document.createElement('button'); pp.className = 'mb pp'; pp.innerHTML = SV.pause;
+    pp.addEventListener('click', function (e) { e.stopPropagation(); cmd('toggle'); });
+    var cl = document.createElement('button'); cl.className = 'mb cl'; cl.innerHTML = SV.x;
+    cl.addEventListener('click', function (e) { e.stopPropagation(); close(); });
+    var dn = document.createElement('button'); dn.className = 'dn'; dn.innerHTML = SV.dn; dn.title = '縮小';
+    dn.addEventListener('click', function (e) { e.stopPropagation(); setState('mini'); });
+    ov.appendChild(ifr); ov.appendChild(tap); ov.appendChild(pp); ov.appendChild(cl); ov.appendChild(dn);
+    /* 小視窗可以拖到別的位置 */
+    var drag = null;
+    tap.addEventListener('pointerdown', function (e) { drag = {x: e.clientX, y: e.clientY, l: ov.offsetLeft, t: ov.offsetTop, moved: false}; try { tap.setPointerCapture(e.pointerId); } catch (x) {} });
+    tap.addEventListener('pointermove', function (e) {
+      if (!drag) return;
+      var dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+      if (!drag.moved && Math.abs(dx) + Math.abs(dy) < 10) return;
+      drag.moved = true; ov.style.transition = 'none';
+      ov.style.left = Math.max(4, Math.min(innerWidth - ov.offsetWidth - 4, drag.l + dx)) + 'px';
+      ov.style.top = Math.max(4, Math.min(innerHeight - ov.offsetHeight - 4, drag.t + dy)) + 'px';
+    });
+    tap.addEventListener('pointerup', function (e) {
+      var d = drag; drag = null; ov.style.transition = '';
+      if (d && d.moved) { e.stopPropagation(); tap.__skip = Date.now(); }
+    });
+    tap.addEventListener('click', function (e) { if (Date.now() - (tap.__skip || 0) < 400) { e.stopImmediatePropagation(); } }, true);
+    document.documentElement.appendChild(ov);
+    setState('full');
+  }
+  /* 放大回全畫面時，把拖過的位置清掉 */
+  var _ss = setState; setState = function (s) { if (ov && s === 'full') { ov.style.left = ''; ov.style.top = ''; } _ss(s); };
+  window.addEventListener('message', function (e) {
+    var d = e.data || {};
+    if (d.ws !== 'ytw' || !ov || !ifr || e.source !== ifr.contentWindow) return;
+    if (d.c === 'wantMini') { if (state === 'full') setState('mini'); return; }
+    if (d.c === 'st') {
+      st = d;
+      ov.classList.toggle('fs', !!d.fs);
+      var pp = ov.querySelector('.pp'); if (pp) pp.innerHTML = d.playing ? SV.pause : SV.play;
+    }
+  });
+  /* App 原生端控制播放（暫停、子母畫面、下載、全螢幕…）時，找的是觀看視窗裡的影片 */
+  function fw() { try { return ov && ifr && ifr.contentWindow && ifr.contentWindow.document ? ifr.contentWindow : null; } catch (e) { return null; } }
+  window.__wsVid = function () { var w = fw(), v = w && w.document.querySelector('video'); return v || document.querySelector('video'); };
+  window.__wsVids = function (sel) { var w = fw(), a = [].slice.call(document.querySelectorAll(sel)); if (w) a = [].slice.call(w.document.querySelectorAll(sel)).concat(a); return a; };
+  ['__wsYTinfo', '__wsYTprep', '__wsYTprepDone', '__wsYTpip', '__wsYTfs', '__wsTap', '__wsUnmute', '__wsIntResume'].forEach(function (n) {
+    var own = window[n];
+    Object.defineProperty(window, n, {configurable: true, get: function () {
+      var w = fw();
+      if (w && typeof w[n] === 'function') return function () { return w[n].apply(w, arguments); };
+      return own;
+    }, set: function (f) { own = f; }});
+  });
+  /* 返回鍵：全畫面 → 縮成小視窗（像 YouTube App） */
+  window.__wsWatchBack = function () { if (ov && state === 'full' && !st.fs) { setState('mini'); return 1; } return 0; };
+  window.__wsWatchClose = close;
+  window.__wsWatchState = function () { return state; };
+  /* 在首頁、搜尋、頻道頁點影片：開在觀看視窗（不離開這一頁） */
+  document.addEventListener('click', function (e) {
+    if (off() || isWatch() || e.defaultPrevented) return;
+    var a = e.target && e.target.closest && e.target.closest('a[href]');
+    if (!a) return;
+    var u;
+    try { u = new URL(a.getAttribute('href'), location.href); } catch (x) { return; }
+    if (!/(^|\.)youtube\.com$/.test(u.hostname) || u.pathname !== '/watch' || !u.searchParams.get('v')) return;
+    e.preventDefault(); e.stopImmediatePropagation();
+    open(u);
+  }, true);
 })();
 
 /* 播放出錯（例如直播「發生錯誤，請重新整理」）：自動以安全模式重新載入一次 */
@@ -1117,7 +1290,7 @@
 (function () {
   'use strict';
   if (!/^music\./.test(location.hostname)) return;
-  var VER = 28;
+  var VER = 29;
   if (window.__wsMu === VER) return;
   if (window.__wsMuT) clearInterval(window.__wsMuT);
   window.__wsMu = VER;

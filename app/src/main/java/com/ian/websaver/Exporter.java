@@ -63,6 +63,71 @@ final class Exporter {
         });
     }
 
+    /** 整個資料夾存到手機：保留資料夾結構（母資料夾 → 子資料夾 → 檔案）。
+     *  entries: [{id, dir:"母/子", name, t(修改時間 ms)}]，存到 下載/網頁擷取/… */
+    static void toDownloadsTree(final MainActivity a, final JSONArray entries, final JSONArray emptyDirs) {
+        Util.BG.execute(new Runnable() {
+            @Override public void run() {
+                int ok = 0, fail = 0;
+                String err = null, top = "";
+                Lib lib = Lib.get(a);
+                for (int i = 0; i < entries.length(); i++) {
+                    JSONObject e = entries.optJSONObject(i);
+                    if (e == null) continue;
+                    try {
+                        JSONObject o = null;
+                        for (JSONObject x : lib.pick(new JSONArray().put(e.optString("id")))) o = x;
+                        if (o == null) throw new Exception("找不到檔案");
+                        File src = lib.fileOf(o);
+                        String dir = cleanDir(e.optString("dir"));
+                        if (top.isEmpty()) top = dir.contains("/") ? dir.substring(0, dir.indexOf('/')) : dir;
+                        String name = Util.safeName(e.optString("name", o.optString("name")));
+                        String mime = o.optString("mime", "application/octet-stream");
+                        long t = e.optLong("t", 0);
+                        if (Build.VERSION.SDK_INT >= 29) {
+                            ContentValues v = new ContentValues();
+                            v.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
+                            v.put(MediaStore.MediaColumns.MIME_TYPE, mime);
+                            v.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/" + FOLDER + (dir.isEmpty() ? "" : "/" + dir));
+                            Uri u = a.getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v);
+                            if (u == null) throw new Exception("無法建立檔案");
+                            OutputStream os = a.getContentResolver().openOutputStream(u);
+                            if (os == null) throw new Exception("無法寫入");
+                            Util.copy(new FileInputStream(src), os);
+                            /* 修改時間設成原本的時間（檔案管理員依日期排序時順序一樣）：能設就設，設不了不影響 */
+                            if (t > 0) try {
+                                File f = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), FOLDER + (dir.isEmpty() ? "" : "/" + dir) + "/" + name);
+                                if (f.exists()) f.setLastModified(t);
+                            } catch (Throwable x) { /* ignore */ }
+                        } else {
+                            File d = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), FOLDER + (dir.isEmpty() ? "" : "/" + dir));
+                            d.mkdirs();
+                            File f = new File(d, name);
+                            Util.copy(new FileInputStream(src), new FileOutputStream(f));
+                            if (t > 0) f.setLastModified(t);
+                        }
+                        ok++;
+                    } catch (Throwable t) { fail++; err = t.getMessage(); }
+                }
+                /* 空的子資料夾也建立起來（能建就建） */
+                if (emptyDirs != null) for (int i = 0; i < emptyDirs.length(); i++) {
+                    try { new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), FOLDER + "/" + cleanDir(emptyDirs.optString(i))).mkdirs(); } catch (Throwable t) { /* ignore */ }
+                }
+                report("downloads", ok, fail, "下載/" + FOLDER + (top.isEmpty() ? "" : "/" + top), err);
+            }
+        });
+    }
+    private static String cleanDir(String d) {
+        StringBuilder b = new StringBuilder();
+        for (String seg : (d == null ? "" : d).split("/")) {
+            String x = Util.safeName(seg);
+            if (x.isEmpty() || x.equals(".") || x.equals("..")) continue;
+            if (b.length() > 0) b.append('/');
+            b.append(x);
+        }
+        return b.toString();
+    }
+
     static void toTree(final MainActivity a, final JSONArray items) {
         final String tree = a.prefs.getString("tree", "");
         if (tree.isEmpty()) { a.pickTree(new Runnable() { @Override public void run() { toTree(a, items); } }); return; }

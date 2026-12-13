@@ -213,7 +213,7 @@ final class Browser {
                 String k = e.getKey();
                 if (k == null || e.getValue() == null || e.getValue().isEmpty()) continue;
                 String kl = k.toLowerCase();
-                if (kl.startsWith("content-security-policy") || kl.equals("content-length") || kl.equals("content-encoding") || kl.equals("set-cookie") || kl.equals("content-type") || kl.equals("transfer-encoding")) continue;
+                if (kl.startsWith("content-security-policy") || kl.equals("x-frame-options") || kl.equals("content-length") || kl.equals("content-encoding") || kl.equals("set-cookie") || kl.equals("content-type") || kl.equals("transfer-encoding")) continue;
                 h.put(k, e.getValue().get(0));
             }
             return new WebResourceResponse("text/html", cs, 200, "OK", h, new java.io.SequenceInputStream(new ByteArrayInputStream(pre.toByteArray()), in));
@@ -234,7 +234,7 @@ final class Browser {
     Runnable onCommit;
 
     boolean bgQuiet;   /* 在背景靜音讀取影片資訊中 */
-    void pauseMedia() { Resume.mark(); try { wv.evaluateJavascript("(function(){try{[].forEach.call(document.querySelectorAll('video,audio'),function(m){m.pause()})}catch(e){}})()", null); } catch (Throwable t) { /* ignore */ } }
+    void pauseMedia() { Resume.mark(); try { wv.evaluateJavascript("(function(){try{[].forEach.call((window.__wsVids?__wsVids('video,audio'):document.querySelectorAll('video,audio')),function(m){m.pause()})}catch(e){}})()", null); } catch (Throwable t) { /* ignore */ } }
 
     Browser(MainActivity act, String tg) {
         a = act;
@@ -360,7 +360,9 @@ final class Browser {
             if (scheme == null || !scheme.startsWith("http")) return null;
             String host = u.getHost();
             if (host != null && host.endsWith("googlevideo.com") && "/videoplayback".equals(u.getPath())) YtSniff.note(Browser.this, u.toString());
-            if ((ytAds || "grab".equals(tag)) && !isPopup && r.isForMainFrame() && "GET".equalsIgnoreCase(r.getMethod()) && isYt(host)) {
+            /* YouTube 首頁的「觀看視窗」（iframe 裡的影片頁）也要插入 App 的腳本（去廣告、播放控制） */
+            boolean ytFrame = !r.isForMainFrame() && "yt".equals(tag) && u.getQueryParameter("wsfr") != null;
+            if ((ytAds || "grab".equals(tag)) && !isPopup && (r.isForMainFrame() || ytFrame) && "GET".equalsIgnoreCase(r.getMethod()) && isYt(host)) {
                 WebResourceResponse x = ytPage(u.toString(), r.getRequestHeaders());
                 if (x != null) return x;
             }
@@ -734,6 +736,14 @@ final class Browser {
     }
 
     boolean goBack() { if (wv.canGoBack()) { wv.goBack(); return true; } return false; }
+    /** YouTube：先問網頁（觀看視窗全畫面 → 縮成小視窗），網頁沒處理才回上一頁 */
+    void backYt(final Runnable orElse) {
+        try {
+            wv.evaluateJavascript("(window.__wsWatchBack&&__wsWatchBack())?'1':'0'", new ValueCallback<String>() {
+                @Override public void onReceiveValue(String v) { if (!"\"1\"".equals(v) && orElse != null) orElse.run(); }
+            });
+        } catch (Throwable t) { if (orElse != null) orElse.run(); }
+    }
 
     void onResume() { wv.onResume(); }
 
@@ -798,7 +808,7 @@ final class Browser {
             wv.onResume();
             /* 切到子母畫面時，網頁或系統可能把影片暫停：原本在播（或剛剛才被暫停）就自動繼續播 */
             if (pipWasPlaying || videoPlaying || System.currentTimeMillis() - lastStopAt < 2500) {
-                final String js = "(function(){var v=document.querySelector('video');if(v&&v.paused){var p=v.play();if(p&&p.catch)p.catch(function(){});}})()";
+                final String js = "(function(){var v=(window.__wsVid?__wsVid():document.querySelector('video'));if(v&&v.paused){var p=v.play();if(p&&p.catch)p.catch(function(){});}})()";
                 wv.evaluateJavascript(js, null);
                 Util.MAIN.postDelayed(new Runnable() { @Override public void run() { if (inPip) wv.evaluateJavascript(js, null); } }, 600);
                 Util.MAIN.postDelayed(new Runnable() { @Override public void run() { if (inPip) wv.evaluateJavascript(js, null); } }, 1500);
@@ -1285,7 +1295,7 @@ final class Browser {
         if (!"br".equals(tag)) return;
         Util.ui(new Runnable() {
             @Override public void run() {
-                wv.evaluateJavascript("(function(){try{return document.querySelectorAll('video,audio').length}catch(e){return 0}})()", new ValueCallback<String>() {
+                wv.evaluateJavascript("(function(){try{return (window.__wsVids?__wsVids('video,audio'):document.querySelectorAll('video,audio')).length}catch(e){return 0}})()", new ValueCallback<String>() {
                     @Override public void onReceiveValue(String v) {
                         int n = 0;
                         try { n = Integer.parseInt(v.replace("\"", "")); } catch (Throwable t) { /* ignore */ }

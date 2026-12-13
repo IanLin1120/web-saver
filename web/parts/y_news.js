@@ -12,7 +12,14 @@ var NEWS_CATS = [
   {k: 'ent', n: '娛樂', topic: 'ENTERTAINMENT', q: '娛樂', c: '#b0487a'},
   {k: 'sport', n: '體育', topic: 'SPORTS', q: '體育 OR 運動', c: '#2f8a6e'},
   {k: 'sci', n: '科學', topic: 'SCIENCE', q: '科學', c: '#4f7f9c'},
-  {k: 'health', n: '健康', topic: 'HEALTH', q: '健康 OR 醫療', c: '#c0573f'}
+  {k: 'health', n: '健康', topic: 'HEALTH', q: '健康 OR 醫療', c: '#c0573f'},
+  /* 以下 Google 新聞沒有現成的分類頁：用關鍵字搜尋最近一天的新聞 */
+  {k: 'music', n: '音樂', topic: '', q: '音樂 OR 歌手 OR 新歌 OR 演唱會', c: '#c2417f', search: true},
+  {k: 'game', n: '遊戲', topic: '', q: '遊戲 OR 電玩 OR Switch OR PS5 OR 手遊', c: '#6a4fb3', search: true},
+  {k: '3c', n: '3C', topic: '', q: '3C OR 新品 OR 開箱 OR 穿戴裝置', c: '#2f7f8f', search: true},
+  {k: 'camera', n: '相機', topic: '', q: '相機 OR 鏡頭 OR 攝影 OR Sony OR Canon OR Nikon OR Fujifilm', c: '#7a6a3a', search: true},
+  {k: 'phone', n: '手機', topic: '', q: '手機 OR iPhone OR Android OR 三星 OR 小米 OR Pixel', c: '#3f6fb0', search: true},
+  {k: 'pc', n: '電腦', topic: '', q: '電腦 OR 筆電 OR 顯示卡 OR CPU OR Windows OR Mac', c: '#4b5a6e', search: true}
 ];
 var NEWS = {
   cat: 'top', day: 0, tab: 'news',                /* tab：news 新聞／fav 收藏／hist 閱讀記錄 */
@@ -47,10 +54,11 @@ function newsDateHead(t){
 /* ---------- 抓新聞（Google 新聞 RSS） ---------- */
 function newsUrl(cat, off){
   var c = newsCat(cat);
+  if(!off && c.search) return 'https://news.google.com/rss/search?q=' + encodeURIComponent('(' + c.q + ') when:1d') + '&' + NEWS_GL;
   if(!off) return c.topic ? 'https://news.google.com/rss/headlines/section/topic/' + c.topic + '?' + NEWS_GL : 'https://news.google.com/rss?' + NEWS_GL;
   /* 過去的日期：用搜尋的日期條件（after／before）找那一天的新聞 */
   var a = newsDayDate(off), b = newsDayDate(off - 1);
-  return 'https://news.google.com/rss/search?q=' + encodeURIComponent(c.q + ' after:' + newsYmd(a) + ' before:' + newsYmd(b)) + '&' + NEWS_GL;
+  return 'https://news.google.com/rss/search?q=' + encodeURIComponent((c.search ? '(' + c.q + ')' : c.q) + ' after:' + newsYmd(a) + ' before:' + newsYmd(b)) + '&' + NEWS_GL;
 }
 function newsParse(xml){
   var doc = new DOMParser().parseFromString(xml, 'text/xml'), out = [];
@@ -103,11 +111,50 @@ function newsOpen(n, cat){
   }
   newsHide();
   if(!isApp){ window.open(n.link, '_blank'); return; }
+  /* Google 新聞的連結要先經過 Google 轉址（有時候會卡在 Google 的頁面打不開）：先查出新聞網站的真正網址再開 */
+  var link = n.link;
+  if(NEWS_REAL[link]) link = NEWS_REAL[link];
+  else if(/news\.google\.com\/(rss\/)?articles\//.test(link)){
+    toast('開啟中…');
+    newsReal(n.link).then(function(u){ newsGo(u || n.link); });
+    return;
+  }
+  newsGo(link);
+}
+var NEWS_REAL = {};
+function newsGo(link){
   /* 新聞分頁：獨立的新聞設定檔；不寫進一般瀏覽記錄 */
-  NAT.call(NAT.has('tabNewNews') ? 'tabNewNews' : 'tabNew', n.link);
+  NAT.call(NAT.has('tabNewNews') ? 'tabNewNews' : 'tabNew', link);
   BR.url = ''; BR.loaded = true; BR.back = false; BR.fwd = false; BR.home = false;
   $('startPage').classList.add('hide'); BR.progress = 5;
   setTimeout(tabCount, 80); renderBr();
+}
+
+/* 解出 Google 新聞連結背後的新聞網站網址（新版連結要向 Google 查詢；舊版直接解碼）。查不到就回傳空字串 */
+async function newsReal(link){
+  try{
+    var m = String(link).match(/\/articles\/([^?#\/]+)/); if(!m) return '';
+    var id = m[1];
+    /* 舊版：base64 裡直接有網址 */
+    try{
+      var b = atob(id.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((id.length + 3) % 4)), hm = b.match(/https?:\/\/[\x21-\x7e]+/);
+      if(hm && !/^AU_yqL/.test(b.slice(4))){ var u0 = hm[0].replace(/[\x00-\x1f].*$/, ''); NEWS_REAL[link] = u0; return u0; }
+    }catch(e){}
+    var H = {'Accept-Language': 'zh-TW,zh;q=0.9', 'User-Agent': 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126 Mobile Safari/537.36'};
+    var timeout = new Promise(function(res){ setTimeout(function(){ res(null); }, 7000); });
+    var r = await Promise.race([natHttp('GET', 'https://news.google.com/rss/articles/' + id + '?' + NEWS_GL, H, null, false), timeout]);
+    if(!r || !r.body) return '';
+    var sg = (r.body.match(/data-n-a-sg="([^"]+)"/) || [])[1], ts = (r.body.match(/data-n-a-ts="([^"]+)"/) || [])[1];
+    if(!sg || !ts) return '';
+    var inner = '["garturlreq",[["X","X",["X","X"],null,null,1,1,"US:en",null,1,null,null,null,null,null,0,1],"X","X",1,[1,1,1],1,1,null,0,0,null,0],"' + id + '",' + ts + ',"' + sg + '"]';
+    var body = 'f.req=' + encodeURIComponent(JSON.stringify([[['Fbv4je', inner, null, 'generic']]]));
+    var r2 = await Promise.race([natHttp('POST', 'https://news.google.com/_/DotsSplashUi/data/batchexecute', Object.assign({'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8'}, H), body, false), timeout]);
+    if(!r2 || !r2.body) return '';
+    var part = String(r2.body).split('\n\n')[1] || '';
+    var arr = JSON.parse(part), u = JSON.parse(arr[0][2])[1];
+    if(/^https?:\/\//.test(u || '')){ NEWS_REAL[link] = u; return u; }
+  }catch(e){}
+  return '';
 }
 
 /* ---------- 介面 ---------- */

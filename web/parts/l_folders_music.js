@@ -141,6 +141,42 @@ function folderPicker(cat, title, cb, opts){
   }
   draw();
 }
+/* ---------- 整個資料夾存到手機：母資料夾 → 子資料夾 → 檔案，結構不變；可以在檔名前加序號讓檔案管理員裡的順序也一樣 ---------- */
+function folderExport(f){
+  if(!isApp || !NAT.has('libExportTree')){ toast('這個功能要用 App 版', true); return; }
+  function sortItems(L){
+    var c = CFG.lib, k = c.sort, d = c.dir === 'asc' ? 1 : -1;
+    return L.sort(function(a, b){
+      if(k === 'name') return d * String(a.name).localeCompare(String(b.name), 'zh-Hant', {numeric: true});
+      if(k === 'size') return d * ((a.size || 0) - (b.size || 0));
+      return d * ((a.time || 0) - (b.time || 0));
+    });
+  }
+  function pad(i, n){ var w = String(n).length < 2 ? 2 : String(n).length; return ('000000' + i).slice(-w); }
+  function build(num){
+    var out = [], empty = [];
+    (function walk(fid, dir){
+      var kids = LF.children(f.cat, fid), files = sortItems(Lib.items.filter(function(it){ return LF.folderOf(it.id) === fid && !TRASH[it.id]; }));
+      var total = kids.length + files.length, i = 0;
+      kids.forEach(function(k){ i++; walk(k.id, dir + '/' + (num ? pad(i, total) + ' ' : '') + k.name); });
+      files.forEach(function(it){ i++; out.push({id: it.id, dir: dir, name: (num ? pad(i, total) + ' ' : '') + it.name, t: it.time || 0}); });
+      if(!total) empty.push(dir);
+    })(f.id, f.name);
+    return {files: out, empty: empty};
+  }
+  async function go(num){
+    if(SEC.has() && SEC.folderLocked(f.id) && !(await SEC.verify('「' + f.name + '」已上鎖，存到手機前請輸入密碼'))) return;
+    var r = build(num);
+    if(!r.files.length){ toast('這個資料夾裡沒有檔案', true); return; }
+    toast('正在存 ' + r.files.length + ' 個檔案到手機…');
+    NAT.call('libExportTree', JSON.stringify(r.files), JSON.stringify(r.empty));
+  }
+  var n = build(false).files.length;
+  menu('把「' + f.name + '」存到手機（' + n + ' 個檔案）', [
+    ['sort', '檔名前加序號（建議）', function(){ go(true); }, false, '例如「01 第一首.mp3」；在手機的檔案管理員裡，順序跟這裡完全一樣'],
+    ['inbox', '保留原本檔名', function(){ go(false); }, false, '資料夾結構不變；檔案管理員會依它自己的排序方式顯示']
+  ]);
+}
 function folderMenu(f, redraw){
   if(f.sys){
     menu(f.icon + ' ' + f.name, [['key', '這是系統資料夾', function(){}, false, '固定上鎖、不能刪除；裡面的照片可以個別刪除']]);
@@ -154,6 +190,7 @@ function folderMenu(f, redraw){
   menu(f.icon + ' ' + f.name, [lockItem,
     ['edit', '重新命名', async function(){ var n = await promptDlg('重新命名資料夾', f.name); if(n){ f.name = n.slice(0, 40); LF.save(); redraw(); } }],
     ['folder', '移到其他資料夾下', async function(){ if(SEC.has() && SEC.folderLocked(f.id) && !(await SEC.verify('移動上鎖的「' + f.name + '」'))) return; folderPicker(f.cat, '把「' + f.name + '」移到…', function(pid){ if(LF.move(f.id, pid)){ toast('已移動'); redraw(); } }, {exclude: f.id, cur: f.parent}); }, false, '可以變成某個資料夾的子資料夾'],
+    ['inbox', '存到手機（整個資料夾）', function(){ folderExport(f); }, false, '包含子資料夾和裡面的檔案，資料夾結構和順序都不變'],
     ['back', '往前排', function(){ LF.shift(f.id, -1); setCfg('lib.fsort', 'manual'); redraw(); }],
     ['fwd', '往後排', function(){ LF.shift(f.id, 1); setCfg('lib.fsort', 'manual'); redraw(); }],
     ['palette', '換圖示', function(){ iconPicker('「' + f.name + '」的圖示', f.icon, function(ic){ f.icon = ic; LF.save(); redraw(); }); }],

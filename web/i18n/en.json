@@ -2287,5 +2287,20 @@
 "還有一份公用中繼正在傳，請等它傳完或先取消": "Another public-relay transfer is in progress; wait for it or cancel it first",
 "）。對方全部下載完，暫存會自動刪除。": "). Once they download everything, the copy is deleted automatically.",
 "：對方打開連結、按下載時才開始傳。App 會在": ": it starts when they open the link and tap download. The app waits in the ",
-"對方": "them"
+"對方": "them",
+"」存到手機（": "” to phone (",
+"」已上鎖，存到手機前請輸入密碼": "” is locked — enter the passcode to save it to the phone",
+"例如「01 第一首.mp3」；在手機的檔案管理員裡，順序跟這裡完全一樣": "e.g. “01 First song.mp3”; the order in your file manager matches exactly",
+"保留原本檔名": "Keep original names",
+"個檔案到手機…": " files to the phone…",
+"包含子資料夾和裡面的檔案，資料夾結構和順序都不變": "Includes subfolders and their files, keeping structure and order",
+"存到手機（整個資料夾）": "Save to phone (whole folder)",
+"檔名前加序號（建議）": "Number the file names (recommended)",
+"資料夾結構不變；檔案管理員會依它自己的排序方式顯示": "Folder structure kept; the file manager sorts by its own setting",
+"這個資料夾裡沒有檔案": "This folder has no files",
+"遊戲": "Games",
+"電腦": "Computers",
+"手機": "Phones",
+"開啟中…": "Opening…",
+"正在存 ": "Saving "
 }

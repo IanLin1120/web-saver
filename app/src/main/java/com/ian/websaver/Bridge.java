@@ -180,14 +180,14 @@ public class Bridge {
             @Override public void run() {
                 Browser y = a.yt;
                 switch (what) {
-                    case "back": y.goBack(); break;
+                    case "back": { final Browser yy = y; yy.backYt(new Runnable() { @Override public void run() { yy.goBack(); } }); break; }
                     case "fwd": if (y.wv.canGoForward()) y.wv.goForward(); break;
                     case "reload": y.wv.reload(); break;
                     case "stop": y.wv.stopLoading(); break;
                     case "fsOff": y.fullscreen(false, false); a.br.fullscreen(false, false); break;
                     case "fsOn": if (YtSniff.vidOf(y.curUrl).length() > 0) y.fullscreen(true, false); break;
-                    case "muStop": { Browser m = a.ytMu != null ? a.ytMu : y; m.wv.evaluateJavascript("(function(){if(window.__wsMuStop)__wsMuStop();else{var v=document.querySelector('video');if(v)v.pause()}})()", null); break; }
-                    case "pause": y.wv.evaluateJavascript("(function(){var v=document.querySelector('video');if(v)v.pause()})()", null); break;
+                    case "muStop": { Browser m = a.ytMu != null ? a.ytMu : y; m.wv.evaluateJavascript("(function(){if(window.__wsMuStop)__wsMuStop();else{var v=(window.__wsVid?__wsVid():document.querySelector('video'));if(v)v.pause()}})()", null); break; }
+                    case "pause": y.wv.evaluateJavascript("(function(){var v=(window.__wsVid?__wsVid():document.querySelector('video'));if(v)v.pause()})()", null); break;
                     default: break;
                 }
             }
@@ -216,7 +216,7 @@ public class Bridge {
     } }); }
     @JavascriptInterface public void ytBgPause() { Resume.mark(); ui(new Runnable() { @Override public void run() {
         Browser t = a.ytYt; if (t == null || t == a.yt) return;
-        t.wv.evaluateJavascript("(function(){try{window.__wsBgQuiet=1;[].forEach.call(document.querySelectorAll('video'),function(v){v.muted=true;v.pause()})}catch(e){}})()", null);
+        t.wv.evaluateJavascript("(function(){try{window.__wsBgQuiet=1;[].forEach.call((window.__wsVids?__wsVids('video'):document.querySelectorAll('video')),function(v){v.muted=true;v.pause()})}catch(e){}})()", null);
     } }); }
     /** 系統的媒體控制（通知列、快速面板、鎖定畫面）顯示正在播的歌 */
     @JavascriptInterface public void mediaMeta(final String json) { KeepAlive.meta(a, json); }
@@ -858,6 +858,12 @@ public class Bridge {
                 ui(new Runnable() { @Override public void run() { Exporter.openWith(a, o); } });
             }
         } catch (Throwable t) { MainActivity.toast("匯出失敗：" + t.getMessage()); }
+    }
+
+    /** 整個資料夾（含子資料夾）存到手機，保留結構 */
+    @JavascriptInterface public void libExportTree(String entriesJson, String emptyDirsJson) {
+        try { Exporter.toDownloadsTree(a, new JSONArray(entriesJson), new JSONArray(emptyDirsJson == null || emptyDirsJson.isEmpty() ? "[]" : emptyDirsJson)); }
+        catch (Throwable t) { MainActivity.toast("匯出失敗：" + t.getMessage()); }
     }
 
     @JavascriptInterface public void libZip(final String idsJson, final String name) {
