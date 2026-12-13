@@ -1150,7 +1150,7 @@
   window.__wsWatchInit = 1;
   var ov = null, ifr = null, state = '', st = {}, css = null;
   function isWatch() { return /^\/(watch|shorts|live)/.test(location.pathname); }
-  function off() { try { return localStorage.getItem('__wsWatchOv') === '0'; } catch (e) { return false; } }
+  function off() { try { if (window.__wsCfg && window.__wsCfg.yt && window.__wsCfg.yt.watchOv === false) return true; return localStorage.getItem('__wsWatchOv') === '0'; } catch (e) { return false; } }
   function addCss() {
     if (css) return;
     css = document.createElement('style');
@@ -1179,6 +1179,7 @@
   function close() {
     if (!ov) return;
     cmd('stop');
+    try { if (window.WSPage && WSPage.ytFrame) WSPage.ytFrame('{}'); } catch (x) {}
     var o = ov; ov = null; ifr = null; state = ''; st = {};
     document.documentElement.classList.remove('__wswfull');
     try { o.remove(); } catch (e) {}
@@ -1231,6 +1232,7 @@
     if (d.ws !== 'ytw' || !ov || !ifr || e.source !== ifr.contentWindow) return;
     if (d.c === 'wantMini') { if (state === 'full') setState('mini'); return; }
     if (d.c === 'st') {
+      if (d.id !== st.id || d.title !== st.title) { try { if (window.WSPage && WSPage.ytFrame) WSPage.ytFrame(JSON.stringify({id: d.id || '', title: d.title || ''})); } catch (x) {} }
       st = d;
       ov.classList.toggle('fs', !!d.fs);
       var pp = ov.querySelector('.pp'); if (pp) pp.innerHTML = d.playing ? SV.pause : SV.play;
@@ -1252,17 +1254,43 @@
   window.__wsWatchBack = function () { if (ov && state === 'full' && !st.fs) { setState('mini'); return 1; } return 0; };
   window.__wsWatchClose = close;
   window.__wsWatchState = function () { return state; };
-  /* 在首頁、搜尋、頻道頁點影片：開在觀看視窗（不離開這一頁） */
-  document.addEventListener('click', function (e) {
-    if (off() || isWatch() || e.defaultPrevented) return;
-    var a = e.target && e.target.closest && e.target.closest('a[href]');
-    if (!a) return;
+  /* 在首頁、搜尋、頻道頁點影片：開在觀看視窗（不離開這一頁）。
+     YouTube 自己也在最外層攔點擊做換頁（而且有的在 touchend／pointerup 就換頁），
+     所以在 window 的最前面（比 YouTube 的程式更早）攔：是「點」影片連結就不讓 YouTube 收到，改開觀看視窗 */
+  function watchLink(t) {
+    var a = t && t.closest && t.closest('a[href]');
+    if (!a || a.closest('#__ws_watch')) return null;
     var u;
-    try { u = new URL(a.getAttribute('href'), location.href); } catch (x) { return; }
-    if (!/(^|\.)youtube\.com$/.test(u.hostname) || u.pathname !== '/watch' || !u.searchParams.get('v')) return;
+    try { u = new URL(a.getAttribute('href'), location.href); } catch (x) { return null; }
+    if (!/(^|\.)youtube\.com$/.test(u.hostname) || u.pathname !== '/watch' || !u.searchParams.get('v')) return null;
+    return u;
+  }
+  var TD = null;
+  function down(e) {
+    var pt = e.touches ? e.touches[0] : e;
+    TD = (!off() && !isWatch() && watchLink(e.target)) ? {x: pt.clientX, y: pt.clientY, t: Date.now()} : null;
+  }
+  function isTap(e) {
+    if (!TD) return false;
+    var pt = e.changedTouches ? e.changedTouches[0] : e;
+    return Math.abs(pt.clientX - TD.x) < 12 && Math.abs(pt.clientY - TD.y) < 12 && Date.now() - TD.t < 800;
+  }
+  window.addEventListener('touchstart', down, {capture: true, passive: true});
+  window.addEventListener('pointerdown', function (e) { if (e.pointerType !== 'touch' || !TD) down(e); }, true);
+  /* 放開手指時 YouTube 可能就換頁了：點的是影片連結就先擋下（瀏覽器之後還是會送出 click） */
+  ['touchend', 'pointerup', 'mouseup'].forEach(function (t) {
+    window.addEventListener(t, function (e) { if (isTap(e) && watchLink(e.target)) e.stopImmediatePropagation(); }, true);
+  });
+  window.addEventListener('click', function (e) {
+    if (off() || isWatch()) return;
+    var u = watchLink(e.target);
+    if (!u) return;
     e.preventDefault(); e.stopImmediatePropagation();
+    TD = null;
     open(u);
   }, true);
+  /* 萬一 YouTube 還是自己換到影片頁（例如從別的地方觸發）：記下來，診斷用 */
+  window.__wsWatchDiag = function () { return JSON.stringify({state: state, ov: !!ov, off: off(), path: location.pathname, st: st}); };
 })();
 
 /* 播放出錯（例如直播「發生錯誤，請重新整理」）：自動以安全模式重新載入一次 */
@@ -1290,7 +1318,7 @@
 (function () {
   'use strict';
   if (!/^music\./.test(location.hostname)) return;
-  var VER = 29;
+  var VER = 30;
   if (window.__wsMu === VER) return;
   if (window.__wsMuT) clearInterval(window.__wsMuT);
   window.__wsMu = VER;

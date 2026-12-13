@@ -10,7 +10,7 @@ var CFG_DEF = {
   ytAds: true,
   norm: true,
   geo: true,
-  yt: {bg: true, resume: true, btPause: true, pip: true, sb: true, q: 'max', gest: true, bar: true, speed: true, skin: true, ryd: true, noShorts: false, codec: 'vp9'},
+  yt: {bg: true, resume: true, btPause: true, pip: true, watchOv: true, sb: true, q: 'max', gest: true, bar: true, speed: true, skin: true, ryd: true, noShorts: false, codec: 'vp9'},
   fab: true,
   shareAsk: true,
   webVp: true,

@@ -196,6 +196,7 @@ function openYtSettings(){
     swRow('耳機斷線時暫停', '藍牙耳機斷線、拔掉耳機時自動暫停，避免聲音突然從手機喇叭放出來（音樂庫、離線影片、YouTube、YouTube Music、瀏覽器網頁都適用）', 'yt.btPause', function(on){ if(isApp && NAT.has('btPause')) NAT.call('btPause', on); }),
     swRow('被打斷後自動繼續', '在其他 App 時，別的 App 出聲（看影片、語音訊息）會讓音樂停下來；等手機安靜 3 秒後自動接著播（YouTube、YouTube Music、音樂庫、離線影片）。你自己按的暫停不會被接回去', 'yt.resume', function(on){ if(isApp && NAT.has('autoResume')) NAT.call('autoResume', on); }),
     swRow('子母畫面', '看影片時按 Home 鍵自動縮成小視窗', 'yt.pip'),
+    swRow('觀看視窗（像 YouTube App）', '在首頁點影片時開在上面一層，可以縮成右下角小視窗，關掉後首頁不重新整理', 'yt.watchOv'),
     swRow('SponsorBlock 自動跳過', '跳過業配、開場、片尾、提醒訂閱等片段', 'yt.sb'),
     swRow('顯示倒讚數', 'Return YouTube Dislike', 'yt.ryd'),
     swRow('隱藏 Shorts', '首頁與搜尋結果不顯示 Shorts', 'yt.noShorts'),

@@ -11,6 +11,9 @@ public class PageBridge {
     /** YouTube／YouTube Music 的影片被暫停了、而且不是你按的（多半是其他 App 出聲把音樂搶走）：等手機安靜後自動接著播 */
     @JavascriptInterface public void mediaInt(String x) { Resume.interrupted(b.a, b.wv); }
 
+    /** YouTube 首頁的觀看視窗：目前正在看的影片（網址列還是首頁，App 要知道是哪一部才能下載／AI 摘要） */
+    @JavascriptInterface public void ytFrame(String json) { if ("yt".equals(b.tag)) MainActivity.emit("ytFrame", json == null ? "{}" : json); }
+
     @JavascriptInterface public void fetch(String token, String id, String url, String kind) { b.fetchFor(token, id, url, kind); }
 
     @JavascriptInterface public void progress(String token, int pct, String msg) {

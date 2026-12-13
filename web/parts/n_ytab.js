@@ -46,8 +46,11 @@ function ytOpen(url){
   ytEnsure(url || YT_HOME);
   ytModeUi();
 }
+/* 首頁的觀看視窗正在看的影片（網址列還是首頁） */
+on('ytFrame', function(d){ if(typeof d === 'string') try{ d = JSON.parse(d); }catch(e){ d = {}; } YTB.frame = d && d.id ? d : null; if(YTB.frame && YTB.frame.title) YTB.title = YTB.frame.title; });
 function ytCurId(){
   var id = YT.idOf(YTB.url); if(id) return id;
+  if(YTB.frame && YTB.frame.id && !ytIsMusic(YTB.url)) return YTB.frame.id;
   /* YouTube Music 播放器縮小後網址就沒有影片 ID：改用正在播放的歌（懸浮下載按鈕才不會消失） */
   if(ytIsMusic(YTB.url) && typeof YTMU !== 'undefined' && YTMU.active()) return YTMU.st.vid || '';
   return '';
