@@ -21,6 +21,8 @@ window.onNativeBack = function(){
   if(document.activeElement === urlIn){ urlIn.blur(); return true; }
   /* YouTube 分頁：返回＝YouTube 的上一頁，不會跳到「瀏覽」分頁 */
   if(curView === 'yt'){
+    /* 首頁的觀看視窗開著（全畫面）：交給 App 縮成小視窗 */
+    if(YTB.frame && YTB.frame.s === 'full' && !ytIsMusic(YTB.url)) return false;
     if(YTB.back) return false;
     if(ytIsMusic(YTB.url)){ if(!/^https:\/\/music\.youtube\.com\/?(\?|#|$)/.test(YTB.url)){ ytEnsure(YT_MUSIC); return true; } return false; }
     if(YTB.url && !/^https:\/\/m\.youtube\.com\/?(\?|#|$)/.test(YTB.url)){ ytEnsure(YT_HOME); return true; }

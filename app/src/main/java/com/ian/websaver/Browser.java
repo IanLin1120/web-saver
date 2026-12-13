@@ -361,7 +361,7 @@ final class Browser {
             String host = u.getHost();
             if (host != null && host.endsWith("googlevideo.com") && "/videoplayback".equals(u.getPath())) YtSniff.note(Browser.this, u.toString());
             /* YouTube 首頁的「觀看視窗」（iframe 裡的影片頁）也要插入 App 的腳本（去廣告、播放控制） */
-            boolean ytFrame = !r.isForMainFrame() && "yt".equals(tag) && u.getQueryParameter("wsfr") != null;
+            boolean ytFrame = !r.isForMainFrame() && "yt".equals(tag) && (u.getQueryParameter("wsfr") != null || (u.getPath() != null && u.getPath().matches("^/(watch|shorts/|live/).*")));
             if ((ytAds || "grab".equals(tag)) && !isPopup && (r.isForMainFrame() || ytFrame) && "GET".equalsIgnoreCase(r.getMethod()) && isYt(host)) {
                 WebResourceResponse x = ytPage(u.toString(), r.getRequestHeaders());
                 if (x != null) return x;
@@ -390,6 +390,8 @@ final class Browser {
             String url = u.toString();
             if (ytOpenApp(url, isPopup)) return true;
             if (s.equals("http") || s.equals("https")) {
+                /* 觀看視窗（iframe）裡的頁面想把整頁換掉：擋下來，留在首頁 */
+                if (r.isForMainFrame() && "yt".equals(tag) && !isPopup && isYt(u.getHost()) && u.getQueryParameter("wsfr") != null) return true;
                 if (ads && r.isForMainFrame() && !r.hasGesture() && AdBlock.match(u.getHost()) && !AdBlock.allowed(curHost)) {
                     MainActivity.toast("已阻擋廣告轉址");
                     if (isPopup) closePopup();

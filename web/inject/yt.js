@@ -749,7 +749,9 @@
     var G = null, lastTap = {t: 0, side: ''}, tapT = 0, combo = {n: 0, side: '', t: 0}, bright = 0.5;
     function lvl(kind, f) { $('lvl').classList.add('on'); $('lvlI').textContent = kind === 'vol' ? '🔊' : '☀'; $('lvlB').style.width = Math.round(f * 100) + '%'; $('lvlT').textContent = Math.round(f * 100) + '%'; }
     root.addEventListener('pointerdown', function (e) {
-      if (e.target.closest && (e.target.closest('button') || e.target.closest('.bar') || e.target.closest('.sheet') || e.target.closest('.scrim'))) return;
+      if (e.target.closest && (e.target.closest('.bar') || e.target.closest('.sheet') || e.target.closest('.scrim'))) return;
+      /* 從中間的按鈕（播放／快轉）開始往下滑也要能縮小／離開全螢幕；只是點一下就照常按按鈕 */
+      if (e.target.closest && e.target.closest('button')) { if (!root.classList.contains('locked')) G = {x: e.clientX, y: e.clientY, t: Date.now(), mode: '', btn: true}; return; }
       if (root.classList.contains('locked')) { $('ulk').style.display = 'grid'; setTimeout(function () { $('ulk').style.display = ''; }, 2500); return; }
       var r = root.getBoundingClientRect(), v = vid(), fx = (e.clientX - r.left) / r.width;
       G = {x: e.clientX, y: e.clientY, t: Date.now(), w: r.width, h: r.height, zone: fx < 0.33 ? 'l' : fx > 0.67 ? 'r' : 'c', mode: '', v0: v ? (v.muted ? 0 : v.volume) : 1, b0: bright, c0: v ? v.currentTime : 0};
@@ -759,6 +761,7 @@
     root.addEventListener('pointermove', function (e) {
       if (!G) return;
       var dx = e.clientX - G.x, dy = G.y - e.clientY;
+      if (G.btn) { if (!G.mode && Math.abs(dy) > 20 && Math.abs(dy) > Math.abs(dx) * 1.4) G.mode = 'fsSwipe'; else if (!G.mode && Math.abs(dx) > 24) G = null; return; }
       if (!G.mode) {
         if (Math.abs(dy) > 20 && Math.abs(dy) > Math.abs(dx) * 1.4) G.mode = 'fsSwipe'; /* 上下滑：只用來進入／離開全螢幕（不調音量、亮度） */
         else if (Math.abs(dx) > 24 && Math.abs(dx) > Math.abs(dy) * 1.4) G.mode = 'seek';
@@ -776,6 +779,7 @@
       $('lvl').classList.remove('on'); $('pvw').classList.remove('on');
       if (g.mode === 'hold') { W.hold = false; var vv = vid(); if (vv) vv.playbackRate = getSpeed(); return; }
       if (g.mode === 'seek') { var v = vid(); if (v && W.scrubTo != null) v.currentTime = W.scrubTo; W.scrubTo = null; return; }
+      if (g.btn && g.mode !== 'fsSwipe') return;
       if (g.mode === 'fsSwipe') { var dyy = g.y - e.clientY; if (dyy > 50 && !isFs()) setFs(true); else if (dyy < -50 && isFs()) setFs(false); else if (dyy < -50 && window.top !== window) { try { window.top.postMessage({ws: 'ytw', c: 'wantMini'}, '*'); } catch (x) {} } return; }
       if (g.mode) return;
       if (Date.now() - g.t > 450) return;
@@ -1094,13 +1098,17 @@
   /* ---------- 在 App 的「觀看視窗」裡播放（首頁留在底下不重新整理；可以縮成右下角小視窗） ----------
      這一頁是被首頁用 iframe 開的：回報播放狀態給首頁，收到「縮小」就只留影片畫面 */
   if (window.top !== window && !MUSIC()) (function () {
+    if (window.__wsChildInit) return;
+    window.__wsChildInit = 1;
     var MI = {on: false, saved: []};
     function post(o) { o.ws = 'ytw'; try { window.top.postMessage(o, '*'); } catch (e) {} }
+    /* 觀看視窗裡換影片（點推薦影片）不要留下瀏覽紀錄：返回鍵交給 App（全畫面 → 縮成小視窗） */
+    try { var rs = history.replaceState; history.pushState = function (s, t, u) { return rs.call(history, s, t, u); }; } catch (e) {}
     var mcss = document.createElement('style');
     mcss.textContent = 'html.__wsmini #__ws_skin{display:none!important}html.__wsmini,html.__wsmini body{overflow:hidden!important;background:#000!important}' +
       'html.__wsmini .html5-video-container{position:absolute!important;inset:0!important;width:100%!important;height:100%!important}' +
       'html.__wsmini .html5-video-player video{position:absolute!important;left:0!important;top:0!important;width:100%!important;height:100%!important;object-fit:contain!important;transform:none!important}' +
-      'html.__wsmini ytm-mobile-topbar-renderer,html.__wsmini .mobile-topbar-header{display:none!important}';
+      'html.__wsmini ytm-mobile-topbar-renderer,html.__wsmini .mobile-topbar-header,html.__wsmini #header-bar{display:none!important}';
     (document.head || document.documentElement).appendChild(mcss);
     function setMini(on) {
       if (MI.on === on) return;
@@ -1121,94 +1129,177 @@
         MI.saved.forEach(function (x) { if (x[1] == null) x[0].removeAttribute('style'); else x[0].setAttribute('style', x[1]); });
         MI.saved = [];
         document.documentElement.classList.remove('__wsmini');
-        if (MI.y) setTimeout(function () { window.scrollTo(0, MI.y); }, 60);
+        if (MI.y) { var yy = MI.y; setTimeout(function () { window.scrollTo(0, yy); }, 60); }
       }
       setTimeout(function () { try { window.dispatchEvent(new Event('resize')); } catch (e) {} }, 200);
     }
     window.addEventListener('message', function (e) {
       var d = e.data || {};
-      if (d.ws !== 'ytw-cmd') return;
+      if (d.ws !== 'ytw-cmd' || e.source !== window.top) return;
       var v = vid();
       if (d.c === 'mini') setMini(!!d.on);
       else if (d.c === 'toggle' && v) { if (v.paused) { var pr = v.play(); if (pr && pr.catch) pr.catch(function () {}); } else v.pause(); }
       else if (d.c === 'stop' && v) v.pause();
+      else if (d.c === 'ping') { lastK = ''; tick(); }
     });
+    /* 網站自己的標題列高度（觀看視窗的「縮小／關閉」列剛好蓋住它） */
+    function hdrH() {
+      var hd = document.querySelector('ytm-mobile-topbar-renderer,#header-bar,header.mobile-topbar-header');
+      if (!hd) return 0;
+      var r = hd.getBoundingClientRect();
+      return r.height > 20 && r.bottom > 20 && r.top <= 1 ? Math.round(r.bottom) : 0;
+    }
     var lastK = '';
-    setInterval(function () {
-      var v = vid(), o = {c: 'st', playing: !!(v && !v.paused && !v.ended), id: videoId(), title: String(document.title || '').replace(/\s*-\s*YouTube$/, ''), url: location.href, fs: !!FS.on};
+    function tick() {
+      var v = vid(), o = {c: 'st', playing: !!(v && !v.paused && !v.ended), id: videoId(), title: String(document.title || '').replace(/\s*-\s*YouTube$/, ''), url: location.href, fs: !!FS.on, hh: MI.on ? 0 : hdrH()};
       var k = JSON.stringify(o); if (k === lastK) return; lastK = k; post(o);
-    }, 500);
+    }
+    tick();
+    setInterval(tick, 400);
   })();
 })();
 
-/* ============ YouTube 首頁的「觀看視窗」：點影片不離開首頁，影片開在上面一層；
-   往下滑（或按返回）縮成右下角小視窗，邊看邊滑首頁找下一部；關掉小視窗首頁原封不動（不重新整理） ============ */
+/* ============ YouTube 首頁的「觀看視窗」（像 YouTube App）：
+   在首頁／搜尋／頻道點影片 → 影片開在上面一層（首頁留在底下，不會重新整理）；
+   按 ⌄、往下滑或按返回 → 縮成右下角小視窗，邊看邊滑首頁找下一部；點小視窗放大；按 ✕ 關掉，首頁原封不動 ============ */
 (function () {
   if (window.top !== window || window.__wsWatchInit) return;
   if (!/(^|\.)youtube\.com$/.test(location.hostname) || /^music\./.test(location.hostname)) return;
   try { if (window.__wsCfg && window.__wsCfg.grab) return; } catch (e) {}
   window.__wsWatchInit = 1;
-  var ov = null, ifr = null, state = '', st = {}, css = null;
+  var WVER = 31;
+  /* 自己這段程式（App 插在網頁裡的）：觀看視窗萬一沒被插到程式（被轉址等），由首頁補插 */
+  var SELF = '';
+  try { var cs0 = document.currentScript; if (cs0 && !cs0.src) SELF = cs0.textContent || ''; } catch (e) {}
+  var ov = null, ifr = null, state = '', st = {}, css = null, openedAt = 0, gotSt = 0, curSrc = '', wd = 0, lastRep = '';
+  var LOG = [];
+  function log(s) { try { LOG.push(new Date().toTimeString().slice(0, 8) + ' ' + s); if (LOG.length > 50) LOG.shift(); } catch (e) {} }
+  function rep(o) { var k = JSON.stringify(o); if (k === lastRep) return; lastRep = k; try { if (window.WSPage && WSPage.ytFrame) WSPage.ytFrame(k); } catch (x) {} }
+  rep({});
   function isWatch() { return /^\/(watch|shorts|live)/.test(location.pathname); }
   function off() { try { if (window.__wsCfg && window.__wsCfg.yt && window.__wsCfg.yt.watchOv === false) return true; return localStorage.getItem('__wsWatchOv') === '0'; } catch (e) { return false; } }
   function addCss() {
-    if (css) return;
+    if (css && css.isConnected) return;
     css = document.createElement('style');
-    css.textContent = '#__ws_watch{position:fixed;z-index:2147483600;background:#000;overflow:hidden;transition:left .28s cubic-bezier(.2,.8,.2,1),top .28s cubic-bezier(.2,.8,.2,1),width .28s cubic-bezier(.2,.8,.2,1),height .28s cubic-bezier(.2,.8,.2,1),border-radius .28s}' +
-      '#__ws_watch.full{left:0;top:0;width:100vw;height:100vh;border-radius:0}' +
-      '#__ws_watch.mini{left:calc(100vw - 54vw - 10px);top:calc(100vh - 30.4vw - 62px);width:54vw;height:30.4vw;border-radius:12px;box-shadow:0 10px 28px rgba(0,0,0,.45)}' +
-      '#__ws_watch iframe{position:absolute;inset:0;width:100%;height:100%;border:0;background:#fff}' +
+    var E = 'cubic-bezier(.2,.8,.2,1)';
+    css.textContent = '#__ws_watch{position:fixed;z-index:2147483600;background:#000;overflow:hidden;touch-action:none;transition:left .28s ' + E + ',top .28s ' + E + ',width .28s ' + E + ',height .28s ' + E + ',border-radius .28s}' +
+      '#__ws_watch.full{left:0;top:0;width:100vw;height:100vh;border-radius:0;touch-action:auto}' +
+      '#__ws_watch.mini{left:calc(100vw - 56vw - 10px);top:calc(100vh - 31.5vw - 64px);width:56vw;height:31.5vw;border-radius:12px;box-shadow:0 10px 28px rgba(0,0,0,.5)}' +
+      '#__ws_watch iframe{position:absolute;inset:0;width:100%;height:100%;border:0;background:#0f0f0f}' +
+      '#__ws_watch .wbar{position:absolute;left:0;right:0;top:0;height:var(--wsh,48px);z-index:3;display:none;align-items:center;gap:4px;padding:0 4px;box-sizing:border-box;background:#0f0f0f;color:#fff;font:600 15px/1.2 Roboto,Arial,sans-serif;touch-action:none}' +
+      '#__ws_watch.full .wbar{display:flex}#__ws_watch.full.fs .wbar{display:none}' +
+      '#__ws_watch .wbar .tt{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;opacity:.92}' +
+      '#__ws_watch .wbar button{all:unset;flex:none;width:44px;height:44px;display:grid;place-items:center;border-radius:50%;color:#fff;cursor:pointer;-webkit-tap-highlight-color:transparent}' +
+      '#__ws_watch .wbar button:active{background:rgba(255,255,255,.18)}' +
+      '#__ws_watch svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}' +
       '#__ws_watch .tap{position:absolute;inset:0;display:none;z-index:2}#__ws_watch.mini .tap{display:block}' +
-      '#__ws_watch .mb{position:absolute;z-index:3;width:34px;height:34px;border-radius:50%;border:0;background:rgba(0,0,0,.55);color:#fff;display:none;place-items:center;padding:0}' +
-      '#__ws_watch .mb svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}' +
+      '#__ws_watch .mb{all:unset;position:absolute;z-index:3;width:36px;height:36px;border-radius:50%;background:rgba(0,0,0,.6);color:#fff;display:none;place-items:center;-webkit-tap-highlight-color:transparent}' +
+      '#__ws_watch .mb svg{width:20px;height:20px}' +
       '#__ws_watch.mini .mb{display:grid}#__ws_watch .pp{left:6px;bottom:6px}#__ws_watch .cl{right:6px;top:6px}' +
-      '#__ws_watch .dn{position:absolute;z-index:3;left:6px;top:6px;width:38px;height:38px;border-radius:50%;border:0;background:rgba(0,0,0,.45);color:#fff;display:none;place-items:center;padding:0}' +
-      '#__ws_watch.full .dn{display:grid}#__ws_watch.fs .dn{display:none}#__ws_watch .dn svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}' +
+      '#__ws_watch .wld{position:absolute;inset:0;z-index:1;display:none;place-items:center;pointer-events:none}#__ws_watch.loading .wld{display:grid}' +
+      '#__ws_watch .wld i{width:34px;height:34px;border-radius:50%;border:3px solid rgba(255,255,255,.25);border-top-color:#fff;animation:__wsspin 0.8s linear infinite}' +
+      '@keyframes __wsspin{to{transform:rotate(360deg)}}' +
+      '#__ws_watch.pip{left:0!important;top:0!important;width:100vw!important;height:100vh!important;border-radius:0!important;transition:none!important;box-shadow:none!important}#__ws_watch.pip .wbar,#__ws_watch.pip .tap,#__ws_watch.pip .mb{display:none!important}' +
       'html.__wswfull,html.__wswfull body{overflow:hidden!important}';
     (document.head || document.documentElement).appendChild(css);
   }
   var SV = {pause: '<svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></svg>', play: '<svg viewBox="0 0 24 24" style="fill:currentColor;stroke:none"><path d="M8 5.5v13l10.5-6.5z"/></svg>', x: '<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>', dn: '<svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg>'};
   function cmd(c, extra) { try { var o = {ws: 'ytw-cmd', c: c}; for (var k in extra || {}) o[k] = extra[k]; ifr.contentWindow.postMessage(o, '*'); } catch (e) {} }
+  function report() { if (ov) rep({id: st.id || '', title: st.title || '', s: state}); else rep({}); }
   function setState(s) {
     if (!ov) return;
+    if (s === 'full') { ov.style.left = ''; ov.style.top = ''; }
     state = s;
     ov.classList.toggle('full', s === 'full'); ov.classList.toggle('mini', s === 'mini');
     document.documentElement.classList.toggle('__wswfull', s === 'full');
     cmd('mini', {on: s === 'mini'});
+    log('state ' + s);
+    report();
   }
   function close() {
     if (!ov) return;
     cmd('stop');
-    try { if (window.WSPage && WSPage.ytFrame) WSPage.ytFrame('{}'); } catch (x) {}
-    var o = ov; ov = null; ifr = null; state = ''; st = {};
+    var o = ov; ov = null; ifr = null; state = ''; st = {}; curSrc = ''; clearTimeout(wd);
     document.documentElement.classList.remove('__wswfull');
     try { o.remove(); } catch (e) {}
+    log('close');
+    report();
   }
-  function open(u) {
+  /* 首頁正在預覽播放的影片（靜音小預覽）：開觀看視窗時停掉，不然兩個一起播 */
+  function pauseMain() {
+    try { [].forEach.call(document.querySelectorAll('video'), function (v) { if (!v.paused) v.pause(); }); } catch (e) {}
+  }
+  function playerVid() { try { var mp = document.getElementById('movie_player'), d = mp && mp.getVideoData && mp.getVideoData(); return (d && d.video_id) || ''; } catch (x) { return ''; } }
+  function strip(u) { var x = new URL(u); x.searchParams.delete('wsfr'); return x.toString(); }
+  /* 觀看視窗的頁面確認有 App 的程式在跑（會回報狀態）；沒有就補插，再不行就直接在這一頁開影片 */
+  function childOk() { try { return !!(ifr && ifr.contentWindow && ifr.contentWindow.__wsChildInit); } catch (e) { return false; } }
+  function inject(why) {
+    if (!SELF || !ifr) return false;
+    try { var w = ifr.contentWindow; if (!w || w.__wsChildInit || !w.document || !w.document.documentElement) return false; w.eval(SELF); log('inject ' + why); return true; } catch (e) { log('inject-fail ' + (e && e.message)); return false; }
+  }
+  function watchdog(n) {
+    clearTimeout(wd);
+    wd = setTimeout(function () {
+      if (!ov || gotSt) return;
+      if (!childOk() && inject('wd' + n)) { cmd('ping'); watchdog(n + 1); return; }
+      if (n < 2) { cmd('ping'); watchdog(n + 1); return; }
+      /* 等了很久還是沒有回應（被轉到登入／同意頁、網路錯誤…）：改成直接開影片頁 */
+      var has = false;
+      try { has = !!ifr.contentWindow.document.querySelector('video'); } catch (e) {}
+      log('watchdog give-up video=' + has);
+      if (has) return;
+      var u = curSrc; close();
+      if (u) location.href = strip(u);
+    }, n ? 6000 : 9000);
+  }
+  function open(u, how) {
     addCss();
+    u = new URL(u.toString());
     u.searchParams.set('wsfr', '1');
+    try {
+      var v0 = document.querySelector('video');
+      if (v0 && !u.searchParams.get('t') && u.searchParams.get('v') === playerVid() && v0.currentTime > 2) u.searchParams.set('t', Math.floor(v0.currentTime) + 's');
+    } catch (x) {}
+    pauseMain();
+    openedAt = Date.now(); gotSt = 0; curSrc = u.toString(); st = {};
+    log('open ' + (how || '') + ' ' + u.searchParams.get('v') + (u.searchParams.get('t') ? ' t=' + u.searchParams.get('t') : ''));
     if (ov && ifr) {
-      try { ifr.contentWindow.location.replace(u.toString()); } catch (e) { ifr.src = u.toString(); }
+      try { ifr.contentWindow.location.replace(curSrc); } catch (e) { ifr.src = curSrc; }
+      ov.classList.add('loading');
       setState('full');
+      watchdog(0);
       return;
     }
-    ov = document.createElement('div'); ov.id = '__ws_watch'; ov.className = 'full';
+    ov = document.createElement('div'); ov.id = '__ws_watch'; ov.className = 'full loading';
     ifr = document.createElement('iframe');
     ifr.setAttribute('allow', 'autoplay; fullscreen; picture-in-picture; encrypted-media');
     ifr.setAttribute('allowfullscreen', '');
-    ifr.src = u.toString();
+    ifr.addEventListener('load', function () { if (!childOk()) inject('load'); cmd('ping'); });
+    ifr.src = curSrc;
+    var ld = document.createElement('div'); ld.className = 'wld'; ld.innerHTML = '<i></i>';
+    /* 上面一列：⌄ 縮小　影片標題　✕ 關閉（蓋住網站自己的標題列，看起來像 YouTube App） */
+    var bar = document.createElement('div'); bar.className = 'wbar';
+    var dn = document.createElement('button'); dn.className = 'dn'; dn.innerHTML = SV.dn; dn.setAttribute('aria-label', '縮小');
+    var tt = document.createElement('div'); tt.className = 'tt';
+    var bx = document.createElement('button'); bx.className = 'bx'; bx.innerHTML = SV.x; bx.setAttribute('aria-label', '關閉');
+    bar.appendChild(dn); bar.appendChild(tt); bar.appendChild(bx);
+    dn.addEventListener('click', function (e) { e.stopPropagation(); minimize(); });
+    bx.addEventListener('click', function (e) { e.stopPropagation(); close(); });
+    /* 在上面這一列往下滑 → 縮小 */
+    var bs = null;
+    bar.addEventListener('pointerdown', function (e) { if (e.target.closest('button')) return; bs = {y: e.clientY, x: e.clientX}; try { bar.setPointerCapture(e.pointerId); } catch (x) {} });
+    bar.addEventListener('pointerup', function (e) { var s = bs; bs = null; if (s && e.clientY - s.y > 40 && Math.abs(e.clientX - s.x) < e.clientY - s.y) minimize(); });
+    bar.addEventListener('pointercancel', function () { bs = null; });
     var tap = document.createElement('div'); tap.className = 'tap';
-    tap.addEventListener('click', function (e) { e.stopPropagation(); setState('full'); });
-    var pp = document.createElement('button'); pp.className = 'mb pp'; pp.innerHTML = SV.pause;
+    tap.addEventListener('click', function (e) { e.stopPropagation(); if (tap.__skip && Date.now() - tap.__skip < 500) { tap.__skip = 0; return; } setState('full'); });
+    var pp = document.createElement('button'); pp.className = 'mb pp'; pp.innerHTML = SV.pause; pp.setAttribute('aria-label', '播放／暫停');
     pp.addEventListener('click', function (e) { e.stopPropagation(); cmd('toggle'); });
-    var cl = document.createElement('button'); cl.className = 'mb cl'; cl.innerHTML = SV.x;
+    var cl = document.createElement('button'); cl.className = 'mb cl'; cl.innerHTML = SV.x; cl.setAttribute('aria-label', '關閉');
     cl.addEventListener('click', function (e) { e.stopPropagation(); close(); });
-    var dn = document.createElement('button'); dn.className = 'dn'; dn.innerHTML = SV.dn; dn.title = '縮小';
-    dn.addEventListener('click', function (e) { e.stopPropagation(); setState('mini'); });
-    ov.appendChild(ifr); ov.appendChild(tap); ov.appendChild(pp); ov.appendChild(cl); ov.appendChild(dn);
+    ov.appendChild(ifr); ov.appendChild(ld); ov.appendChild(bar); ov.appendChild(tap); ov.appendChild(pp); ov.appendChild(cl);
     /* 小視窗可以拖到別的位置 */
     var drag = null;
-    tap.addEventListener('pointerdown', function (e) { drag = {x: e.clientX, y: e.clientY, l: ov.offsetLeft, t: ov.offsetTop, moved: false}; try { tap.setPointerCapture(e.pointerId); } catch (x) {} });
+    tap.addEventListener('pointerdown', function (e) { tap.__skip = 0; drag = {x: e.clientX, y: e.clientY, l: ov.offsetLeft, t: ov.offsetTop, moved: false}; try { tap.setPointerCapture(e.pointerId); } catch (x) {} });
     tap.addEventListener('pointermove', function (e) {
       if (!drag) return;
       var dx = e.clientX - drag.x, dy = e.clientY - drag.y;
@@ -1217,25 +1308,29 @@
       ov.style.left = Math.max(4, Math.min(innerWidth - ov.offsetWidth - 4, drag.l + dx)) + 'px';
       ov.style.top = Math.max(4, Math.min(innerHeight - ov.offsetHeight - 4, drag.t + dy)) + 'px';
     });
-    tap.addEventListener('pointerup', function (e) {
-      var d = drag; drag = null; ov.style.transition = '';
-      if (d && d.moved) { e.stopPropagation(); tap.__skip = Date.now(); }
-    });
-    tap.addEventListener('click', function (e) { if (Date.now() - (tap.__skip || 0) < 400) { e.stopImmediatePropagation(); } }, true);
+    function dragEnd() { var d = drag; drag = null; if (ov) ov.style.transition = ''; if (d && d.moved) tap.__skip = Date.now(); }
+    tap.addEventListener('pointerup', dragEnd);
+    tap.addEventListener('pointercancel', dragEnd);
     document.documentElement.appendChild(ov);
     setState('full');
+    watchdog(0);
   }
-  /* 放大回全畫面時，把拖過的位置清掉 */
-  var _ss = setState; setState = function (s) { if (ov && s === 'full') { ov.style.left = ''; ov.style.top = ''; } _ss(s); };
+  /* 縮小：沒有在看影片（例如在觀看視窗裡點到頻道）就直接關掉 */
+  function minimize() { if (!ov) return; if (gotSt && !st.id) { close(); return; } setState('mini'); }
   window.addEventListener('message', function (e) {
     var d = e.data || {};
     if (d.ws !== 'ytw' || !ov || !ifr || e.source !== ifr.contentWindow) return;
-    if (d.c === 'wantMini') { if (state === 'full') setState('mini'); return; }
+    if (d.c === 'wantMini') { if (state === 'full') minimize(); return; }
     if (d.c === 'st') {
-      if (d.id !== st.id || d.title !== st.title) { try { if (window.WSPage && WSPage.ytFrame) WSPage.ytFrame(JSON.stringify({id: d.id || '', title: d.title || ''})); } catch (x) {} }
+      if (!gotSt) log('child ok ' + (Date.now() - openedAt) + 'ms');
+      gotSt = Date.now();
       st = d;
+      ov.classList.remove('loading');
       ov.classList.toggle('fs', !!d.fs);
+      var tt = ov.querySelector('.wbar .tt'); if (tt) tt.textContent = d.title || '';
+      if (d.hh >= 36 && d.hh <= 72) ov.style.setProperty('--wsh', d.hh + 'px');
       var pp = ov.querySelector('.pp'); if (pp) pp.innerHTML = d.playing ? SV.pause : SV.play;
+      report();
     }
   });
   /* App 原生端控制播放（暫停、子母畫面、下載、全螢幕…）時，找的是觀看視窗裡的影片 */
@@ -1246,51 +1341,139 @@
     var own = window[n];
     Object.defineProperty(window, n, {configurable: true, get: function () {
       var w = fw();
-      if (w && typeof w[n] === 'function') return function () { return w[n].apply(w, arguments); };
+      if (w && typeof w[n] === 'function') return function () {
+        /* 子母畫面：觀看視窗先鋪滿整個畫面（縮小中也一樣），只留影片 */
+        if (n === '__wsYTpip' && ov) ov.classList.toggle('pip', !!arguments[0]);
+        return w[n].apply(w, arguments);
+      };
       return own;
     }, set: function (f) { own = f; }});
   });
-  /* 返回鍵：全畫面 → 縮成小視窗（像 YouTube App） */
-  window.__wsWatchBack = function () { if (ov && state === 'full' && !st.fs) { setState('mini'); return 1; } return 0; };
+  /* 返回鍵：全畫面 → 縮成小視窗（像 YouTube App）；小視窗時照常回上一頁 */
+  window.__wsWatchBack = function () { if (ov && state === 'full' && !st.fs) { minimize(); return 1; } return 0; };
   window.__wsWatchClose = close;
   window.__wsWatchState = function () { return state; };
-  /* 在首頁、搜尋、頻道頁點影片：開在觀看視窗（不離開這一頁）。
-     YouTube 自己也在最外層攔點擊做換頁（而且有的在 touchend／pointerup 就換頁），
-     所以在 window 的最前面（比 YouTube 的程式更早）攔：是「點」影片連結就不讓 YouTube 收到，改開觀看視窗 */
-  function watchLink(t) {
-    var a = t && t.closest && t.closest('a[href]');
-    if (!a || a.closest('#__ws_watch')) return null;
-    var u;
-    try { u = new URL(a.getAttribute('href'), location.href); } catch (x) { return null; }
+
+  /* ---------- 點影片 → 開觀看視窗 ----------
+     YouTube 在最外層攔點擊（有的在放開手指時就換頁）；首頁正在預覽播放的影片，點到的是播放器不是連結。
+     所以在 window 的最前面（比 YouTube 的程式更早）判斷手指底下是哪一部影片：是「點」影片就不讓 YouTube 收到，改開觀看視窗 */
+  var ITEM = 'ytm-media-item,ytm-rich-item-renderer,ytm-video-with-context-renderer,ytm-compact-video-renderer,ytm-video-card-renderer,ytm-large-media-item,ytm-playlist-video-renderer,ytm-reel-item-renderer,yt-lockup-view-model';
+  var PLAYER = '#movie_player,.html5-video-player,#player-container-id,[class*="inline-player"],[class*="inline-playback"],ytm-inline-playback-renderer';
+  function wurl(href) {
+    var u; try { u = new URL(href, location.href); } catch (x) { return null; }
     if (!/(^|\.)youtube\.com$/.test(u.hostname) || u.pathname !== '/watch' || !u.searchParams.get('v')) return null;
     return u;
   }
-  var TD = null;
+  function inItem(c) { if (!c) return null; var a = c.querySelector('a[href*="/watch?"]'); return a ? wurl(a.getAttribute('href')) : null; }
+  function desc(el) {
+    var out = [];
+    for (var i = 0; el && el.nodeType === 1 && i < 8; i++, el = el.parentElement) {
+      var s = el.tagName.toLowerCase();
+      if (el.id) s += '#' + el.id;
+      var c = typeof el.className === 'string' ? el.className.trim() : '';
+      if (c) s += '.' + c.split(/\s+/).slice(0, 2).join('.');
+      if (el.tagName === 'A') s += '[' + String(el.getAttribute('href') || '').slice(0, 30) + ']';
+      out.push(s);
+    }
+    return out.join(' < ');
+  }
+  /* 手指底下的影片：連結 → 影片卡片 → 首頁預覽播放器 */
+  function findWatch(t, x, y) {
+    if (!t || !t.closest || t.closest('#__ws_watch,#__ws_skin')) return null;
+    var a = t.closest('a[href]');
+    if (a) { var u0 = wurl(a.getAttribute('href')); return u0 ? {u: u0, how: 'a'} : null; }
+    var inPlayer = t.tagName === 'VIDEO' || !!t.closest(PLAYER);
+    var btn = t.closest('button,[role="button"],input,textarea,select,ytm-menu-renderer,ytm-bottom-sheet-renderer,ytm-pivot-bar-renderer,ytm-mobile-topbar-renderer,tp-yt-paper-dialog');
+    if (btn && !(inPlayer && btn.contains && btn.getBoundingClientRect().width > 120)) return null;   /* 選單、靜音鈕…照常 */
+    if (x != null && document.elementsFromPoint) {
+      var els = document.elementsFromPoint(x, y) || [];
+      for (var i = 0; i < els.length; i++) {
+        var e = els[i];
+        if (e.closest && e.closest('#__ws_watch')) continue;
+        if (e.tagName === 'A' && e.getAttribute('href')) { var u1 = wurl(e.getAttribute('href')); if (u1) return {u: u1, how: 'pt-a'}; if (!inPlayer) return null; continue; }
+        if (e.matches && e.matches(ITEM)) { var u2 = inItem(e); if (u2) return {u: u2, how: 'pt-item'}; }
+      }
+    }
+    var u3 = inItem(t.closest(ITEM));
+    if (u3) return {u: u3, how: 'item'};
+    if (inPlayer && !isWatch()) { var id = playerVid(); if (/^[\w-]{11}$/.test(id)) return {u: new URL('/watch?v=' + id, location.href), how: 'player'}; }
+    return null;
+  }
+  var TD = null, swallow = 0, swXY = null, lastTouch = 0;
+  function pt(e) { return (e.changedTouches && e.changedTouches[0]) || (e.touches && e.touches[0]) || e; }
   function down(e) {
-    var pt = e.touches ? e.touches[0] : e;
-    TD = (!off() && !isWatch() && watchLink(e.target)) ? {x: pt.clientX, y: pt.clientY, t: Date.now()} : null;
-  }
-  function isTap(e) {
-    if (!TD) return false;
-    var pt = e.changedTouches ? e.changedTouches[0] : e;
-    return Math.abs(pt.clientX - TD.x) < 12 && Math.abs(pt.clientY - TD.y) < 12 && Date.now() - TD.t < 800;
-  }
-  window.addEventListener('touchstart', down, {capture: true, passive: true});
-  window.addEventListener('pointerdown', function (e) { if (e.pointerType !== 'touch' || !TD) down(e); }, true);
-  /* 放開手指時 YouTube 可能就換頁了：點的是影片連結就先擋下（瀏覽器之後還是會送出 click） */
-  ['touchend', 'pointerup', 'mouseup'].forEach(function (t) {
-    window.addEventListener(t, function (e) { if (isTap(e) && watchLink(e.target)) e.stopImmediatePropagation(); }, true);
-  });
-  window.addEventListener('click', function (e) {
-    if (off() || isWatch()) return;
-    var u = watchLink(e.target);
-    if (!u) return;
-    e.preventDefault(); e.stopImmediatePropagation();
     TD = null;
-    open(u);
+    if (off() || isWatch() || (e.touches && e.touches.length > 1)) return;
+    var p = pt(e); if (!p || p.clientX == null) return;
+    var f = null;
+    try { f = findWatch(e.target, p.clientX, p.clientY); } catch (x) { log('find-err ' + x.message); }
+    TD = {x: p.clientX, y: p.clientY, t: Date.now(), f: f, path: location.pathname + location.search};
+    if (!f) { var t = e.target; if (t && t.closest && !t.closest('a[href],button,[role="button"],#__ws_watch,#__ws_skin,input,textarea') && t.closest('ytm-browse,ytm-search,ytm-section-list-renderer,ytm-rich-grid-renderer,' + ITEM + ',' + PLAYER)) log('miss ' + desc(t)); }
+  }
+  function isTap(e) { if (!TD || !TD.f) return false; var p = pt(e); return !!p && Math.abs(p.clientX - TD.x) < 14 && Math.abs(p.clientY - TD.y) < 14 && Date.now() - TD.t < 900; }
+  window.addEventListener('touchstart', function (e) { lastTouch = Date.now(); down(e); }, {capture: true, passive: true});
+  window.addEventListener('touchmove', function (e) { if (TD && !isTap(e)) TD = null; }, {capture: true, passive: true});
+  window.addEventListener('pointerdown', function (e) { if (e.pointerType !== 'touch') down(e); }, true);
+  /* 放開手指時 YouTube 可能就換頁了：點的是影片就先擋下 */
+  window.addEventListener('pointerup', function (e) { if (isTap(e)) e.stopImmediatePropagation(); }, true);
+  window.addEventListener('mouseup', function (e) { if (isTap(e) || swallowed(e)) e.stopImmediatePropagation(); }, true);
+  window.addEventListener('mousedown', function (e) { if (swallowed(e)) e.stopImmediatePropagation(); }, true);
+  window.addEventListener('touchend', function (e) {
+    if (!isTap(e)) return;
+    var f = TD.f; TD = null;
+    e.stopImmediatePropagation();
+    if (e.cancelable) e.preventDefault();   /* 不再產生 click，YouTube 收不到 */
+    swallow = Date.now(); swXY = pt(e);
+    open(f.u, f.how);
+  }, {capture: true, passive: false});
+  /* 剛剛那一下點擊（已經開了觀看視窗）之後瀏覽器補送的滑鼠事件／click：不要再交給 YouTube */
+  function swallowed(e) { return Date.now() - swallow < 700 && swXY && Math.abs(e.clientX - swXY.clientX) < 30 && Math.abs(e.clientY - swXY.clientY) < 30 && !(e.target && e.target.closest && e.target.closest('#__ws_watch')); }
+  window.addEventListener('click', function (e) {
+    if (swallowed(e)) { e.preventDefault(); e.stopImmediatePropagation(); return; }
+    if (off() || isWatch()) return;
+    var f = null;
+    if (Date.now() - lastTouch < 1500) {
+      /* 手指點的：只認按下去那一刻手指底下的影片（YouTube 可能已經在放開時換頁，click 落到別的東西上） */
+      if (TD && TD.f && TD.path === location.pathname + location.search && isTap(e)) f = TD.f;
+    } else { try { f = findWatch(e.target, e.clientX, e.clientY); } catch (x) { f = null; } }
+    TD = null;
+    if (!f) return;
+    e.preventDefault(); e.stopImmediatePropagation();
+    swallow = Date.now(); swXY = e;
+    open(f.u, f.how + '/click');
   }, true);
-  /* 萬一 YouTube 還是自己換到影片頁（例如從別的地方觸發）：記下來，診斷用 */
-  window.__wsWatchDiag = function () { return JSON.stringify({state: state, ov: !!ov, off: off(), path: location.pathname, st: st}); };
+  /* 保險：萬一 YouTube 還是自己換到影片頁（點的地方沒認出來）→ 改開在觀看視窗，首頁退回原本那一頁 */
+  try {
+    var ps = history.pushState;
+    history.pushState = function () {
+      var was = isWatch();
+      var r = ps.apply(this, arguments);
+      try {
+        if (!was && isWatch() && !off()) {
+          var u = wurl(location.href);
+          if (!u) { log('nav ' + location.pathname); }
+          else if (Date.now() - lastTouch > 4000) { log('nav-watch (no tap) ' + u.searchParams.get('v')); }
+          else {
+            /* 觀看視窗已經開了、YouTube 也跟著換頁：首頁退回原本那一頁就好；沒開 → 改開在觀看視窗 */
+            var dup = ov && Date.now() - openedAt < 2500;
+            log((dup ? 'nav-dup ' : 'rescue ') + u.searchParams.get('v'));
+            var until = Date.now() + 4000;
+            (function hush() { pauseMain(); if (Date.now() < until && ov) setTimeout(hush, 150); })();
+            if (!dup) open(u, 'rescue');
+            setTimeout(function () { try { history.back(); } catch (x) {} }, 30);
+          }
+        }
+      } catch (x) { log('ps-err ' + x.message); }
+      return r;
+    };
+  } catch (e) {}
+  window.__wsWatchDiag = function () {
+    var fr = '';
+    try { var w = ifr && ifr.contentWindow; fr = w ? (w.location.pathname + w.location.search).slice(0, 60) + (w.__wsChildInit ? ' (script ok)' : ' (no script)') : ''; } catch (e) { fr = 'cross-origin'; }
+    return '觀看視窗 v' + WVER + '\n狀態：' + (state || '沒有開') + (off() ? '（設定已關閉）' : '') + '\n首頁網址：' + location.pathname + location.search.slice(0, 40) +
+      '\n觀看視窗頁面：' + (fr || '-') + '\n影片：' + (st.id || '-') + ' ' + (st.title || '') + '\n補插程式：' + (SELF ? '可' : '不可') +
+      '\n紀錄：\n' + LOG.join('\n');
+  };
 })();
 
 /* 播放出錯（例如直播「發生錯誤，請重新整理」）：自動以安全模式重新載入一次 */
@@ -1318,7 +1501,7 @@
 (function () {
   'use strict';
   if (!/^music\./.test(location.hostname)) return;
-  var VER = 30;
+  var VER = 31;
   if (window.__wsMu === VER) return;
   if (window.__wsMuT) clearInterval(window.__wsMuT);
   window.__wsMu = VER;

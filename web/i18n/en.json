@@ -2302,5 +2302,15 @@
 "電腦": "Computers",
 "手機": "Phones",
 "開啟中…": "Opening…",
-"正在存 ": "Saving "
+"正在存 ": "Saving ",
+"YouTube 觀看視窗診斷": "YouTube watch window diagnostics",
+"觀看視窗診斷資訊": "Watch window diagnostics",
+"觀看視窗（像 YouTube App）": "Watch window (like the YouTube app)",
+"在首頁點影片時開在上面一層，可以縮成右下角小視窗，關掉後首頁不重新整理": "Videos tapped on the home feed open in a layer on top that can shrink to a mini window in the bottom-right; closing it keeps the home feed without reloading",
+"點影片沒有開在觀看視窗時，先點一下影片，再打開這裡複製給 Claude": "If a video doesn't open in the watch window, tap a video first, then open this and copy it to Claude",
+"這個功能要用 App 版": "This feature requires the app version",
+"新增": "Add",
+"同步": "Sync",
+"歌曲": "Songs",
+"正在存": "Saving"
 }

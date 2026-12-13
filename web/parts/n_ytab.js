@@ -47,7 +47,28 @@ function ytOpen(url){
   ytModeUi();
 }
 /* 首頁的觀看視窗正在看的影片（網址列還是首頁） */
-on('ytFrame', function(d){ if(typeof d === 'string') try{ d = JSON.parse(d); }catch(e){ d = {}; } YTB.frame = d && d.id ? d : null; if(YTB.frame && YTB.frame.title) YTB.title = YTB.frame.title; });
+on('ytFrame', function(d){
+  if(typeof d === 'string') try{ d = JSON.parse(d); }catch(e){ d = {}; }
+  var prev = YTB.frame;
+  YTB.frame = d && (d.id || d.s) ? d : null;
+  if(YTB.frame && YTB.frame.title) YTB.title = YTB.frame.title;
+  /* 觀看視窗看的影片也記到瀏覽紀錄 */
+  var f = YTB.frame;
+  if(f && f.id && typeof Hist !== 'undefined'){
+    var u = 'https://m.youtube.com/watch?v=' + f.id;
+    if(!prev || prev.id !== f.id) Hist.add(u, f.title || '', 'yt');
+    else if(f.title && f.title !== prev.title) Hist.title(u, f.title);
+  }
+  renderYt();
+});
+/* 觀看視窗診斷資訊 */
+on('ytDiag', function(t){
+  if(typeof t !== 'string') t = String(t || '');
+  if(t[0] === '"') try{ t = JSON.parse(t); }catch(e){}
+  var pre = h('pre', {style: {whiteSpace: 'pre-wrap', wordBreak: 'break-all', fontSize: '12px', margin: 0, userSelect: 'text'}, text: t});
+  openSheet({title: 'YouTube 觀看視窗診斷', icon: 'info', body: h('div', {class: 'card glass', style: {padding: '10px 12px'}}, pre),
+    foot: h('div', {class: 'btn-row'}, h('button', {class: 'btn pri', text: '複製', onclick: function(){ copyText(t); }}))});
+});
 function ytCurId(){
   var id = YT.idOf(YTB.url); if(id) return id;
   if(YTB.frame && YTB.frame.id && !ytIsMusic(YTB.url)) return YTB.frame.id;

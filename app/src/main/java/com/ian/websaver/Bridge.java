@@ -185,13 +185,32 @@ public class Bridge {
                     case "reload": y.wv.reload(); break;
                     case "stop": y.wv.stopLoading(); break;
                     case "fsOff": y.fullscreen(false, false); a.br.fullscreen(false, false); break;
-                    case "fsOn": if (YtSniff.vidOf(y.curUrl).length() > 0) y.fullscreen(true, false); break;
+                    case "fsOn": {
+                        if (YtSniff.vidOf(y.curUrl).length() > 0) { y.fullscreen(true, false); break; }
+                        /* 首頁的觀看視窗正在全畫面看影片 */
+                        final Browser yy = y;
+                        y.wv.evaluateJavascript("(window.__wsWatchState&&__wsWatchState())||''", new android.webkit.ValueCallback<String>() {
+                            @Override public void onReceiveValue(String v) { if ("\"full\"".equals(v)) yy.fullscreen(true, false); }
+                        });
+                        break;
+                    }
                     case "muStop": { Browser m = a.ytMu != null ? a.ytMu : y; m.wv.evaluateJavascript("(function(){if(window.__wsMuStop)__wsMuStop();else{var v=(window.__wsVid?__wsVid():document.querySelector('video'));if(v)v.pause()}})()", null); break; }
                     case "pause": y.wv.evaluateJavascript("(function(){var v=(window.__wsVid?__wsVid():document.querySelector('video'));if(v)v.pause()})()", null); break;
                     default: break;
                 }
             }
         });
+    }
+
+    /** YouTube「觀看視窗」診斷資訊（有問題時給開發者看） */
+    @JavascriptInterface public void ytDiag() {
+        ui(new Runnable() { @Override public void run() {
+            Browser y = a.ytYt != null ? a.ytYt : a.yt;
+            if (y == null || y.wv == null) { MainActivity.emit("ytDiag", JSONObject.quote("YouTube 還沒開啟")); return; }
+            y.wv.evaluateJavascript("(function(){try{return window.__wsWatchDiag?__wsWatchDiag():'YouTube 頁面沒有 App 的程式（去廣告關閉？）'}catch(e){return 'err '+e.message}})()", new android.webkit.ValueCallback<String>() {
+                @Override public void onReceiveValue(String v) { MainActivity.emit("ytDiag", v == null || v.equals("null") ? JSONObject.quote("沒有回應") : v); }
+            });
+        } });
     }
 
     @JavascriptInterface public String ytState() {
