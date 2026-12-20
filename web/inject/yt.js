@@ -55,7 +55,9 @@
       var sd0 = o.streamingData;
       var live0 = o.videoDetails && (o.videoDetails.isLive || o.videoDetails.isLiveContent || o.videoDetails.isPostLiveDvr);
       if (live0 && o.videoDetails.videoId) LIVE[o.videoDetails.videoId] = 1;
-      if (sd0 && sd0.serverAbrStreamingUrl && !live0 && !safeNow() && !(window.__wsCfg && window.__wsCfg.yt && window.__wsCfg.yt.sabr)) {
+      /* 2026-12：YouTube 對舊式串流網址加了驗證（播一陣子就 403），關掉 SABR 會播到一半卡住、YouTube Music 一直跳下一首。
+         現在預設保留 SABR（YouTube 自己的播放方式）；只有設定明確要求（yt.sabr === false）才改用舊式網址 */
+      if (sd0 && sd0.serverAbrStreamingUrl && !live0 && !safeNow() && window.__wsCfg && window.__wsCfg.yt && window.__wsCfg.yt.sabr === false) {
         var af0 = sd0.adaptiveFormats || [];
         if (af0.length && af0.every(function (f) { return f.url || f.signatureCipher || f.cipher; })) delete sd0.serverAbrStreamingUrl;
       }
@@ -1476,6 +1478,7 @@
 /* 播放出錯（例如直播「發生錯誤，請重新整理」）：自動以安全模式重新載入一次 */
 (function () {
   if (window.__wsSafeWatch) return; window.__wsSafeWatch = 1;
+  var ST = {t: -1, id: '', ms: 0};
   setInterval(function () {
     try {
       if (window.__wsCfg && window.__wsCfg.grab) return;
@@ -1483,6 +1486,18 @@
       if (!id) return;
       var err = document.querySelector('.ytp-error, ytm-player-error-message-renderer, .player-error-message-container');
       var on = !!(err && err.getClientRects().length);
+      /* 播到一半卡住（一直轉圈、時間不動）超過 15 秒：同樣用安全模式從卡住的地方重新載入一次（YouTube Music 不做，免得打斷播放佇列） */
+      if (!on && !/^music\./.test(location.hostname) && sessionStorage.getItem('__wsSafe') !== id && !(window.__wsLIVE && window.__wsLIVE[id]) && navigator.onLine !== false) {
+        var v = document.querySelector('video');
+        if (v && !v.paused && !v.ended && v.readyState < 3 && v.currentTime > 0 && v.currentTime === ST.t && ST.id === id) ST.ms += 1500; else ST.ms = 0;
+        ST.t = v ? v.currentTime : -1; ST.id = id;
+        if (ST.ms >= 15000) {
+          sessionStorage.setItem('__wsSafe', id);
+          u.searchParams.set('t', Math.max(0, Math.floor(ST.t) - 2) + 's');
+          location.replace(u.toString());
+          return;
+        }
+      }
       document.documentElement.classList.toggle('__wserr', on && sessionStorage.getItem('__wsSafe') === id);
       if (!on) return;
       if (sessionStorage.getItem('__wsSafe') === id) return;
@@ -1498,7 +1513,7 @@
 (function () {
   'use strict';
   if (!/^music\./.test(location.hostname)) return;
-  var VER = 32;
+  var VER = 33;
   if (window.__wsMu === VER) return;
   if (window.__wsMuT) clearInterval(window.__wsMuT);
   window.__wsMu = VER;
